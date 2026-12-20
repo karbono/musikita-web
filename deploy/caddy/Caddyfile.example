@@ -1,0 +1,11 @@
+# Ejemplo de Caddyfile para MusiKita Web con HTTPS automático.
+# Define MUSIKITA_PUBLIC_HOST=music.example.com en musikita.env.
+
+music.example.com {
+    reverse_proxy 127.0.0.1:8088 {
+        flush_interval -1
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

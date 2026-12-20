@@ -1,0 +1,29 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+venv/
+.venv/
+node_modules/
+
+# Configuración y datos locales (nunca subir secretos ni cookies)
+musikita.env
+*.env
+!*.env.example
+*.json.local
+auth*.json
+cookies*.txt
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
+*.tsv
+*.log
+*.bak*
+staging-*/
+
+# Volúmenes locales de Docker Compose
+data/
+config/
+music/
+navidrome/

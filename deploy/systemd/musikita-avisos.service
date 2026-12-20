@@ -1,0 +1,9 @@
+[Unit]
+Description=MusiKita — envío agrupado de avisos Telegram de ytm-import
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/musikita
+EnvironmentFile=-/etc/musikita/musikita.env
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/bin/ytm-avisos enviar

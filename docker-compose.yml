@@ -1,0 +1,47 @@
+services:
+  musikita:
+    build: .
+    container_name: musikita-web
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${MUSIKITA_BIND:-127.0.0.1}:${MUSIKITA_PORT:-8088}:8088"
+    env_file:
+      - path: ./musikita.env
+        required: false
+    environment:
+      # MUSIKITA_SUBSONIC_URL, MUSIKITA_NAVIDROME_DB y TZ se leen desde musikita.env
+      # (no se fijan aquí para no sobrescribir env_file).
+      MUSIKITA_CONFIG_DIR: /config
+      MUSIKITA_STATE_DIR: /data
+      MUSIKITA_MUSIC_ROOT: /music
+      MUSIKITA_MUSIC_DIR: /music
+      MUSIKITA_TRASH_DIR: /music/.papelera
+      MUSIKITA_STAGING_DIR: /music/.ytm-staging
+    volumes:
+      - ./data:/data
+      - ./config:/config
+      - ${MUSIC_HOST_PATH:-./music}:/music
+      # Descomenta si Navidrome corre en este compose o en el mismo host:
+      # - ${NAVIDROME_DATA_PATH:-./navidrome}:/navidrome:ro
+
+  # Perfil opcional: arranca también Navidrome preconfigurado con la misma carpeta /music.
+  # Uso: docker compose --profile navidrome up -d
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    profiles: ["navidrome"]
+    restart: unless-stopped
+    ports:
+      - "${NAVIDROME_PORT:-4533}:4533"
+    environment:
+      ND_MUSICFOLDER: /music
+      ND_DATAFOLDER: /data
+      ND_SCANINTERVAL: 1h
+      ND_LOGLEVEL: info
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ${MUSIC_HOST_PATH:-./music}:/music:ro
+      - ${NAVIDROME_DATA_PATH:-./navidrome}:/data

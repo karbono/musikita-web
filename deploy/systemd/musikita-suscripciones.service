@@ -1,0 +1,14 @@
+[Unit]
+Description=MusiKita — revisión de suscripciones, letras y ReplayGain pendientes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/musikita
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/musikita/musikita.env
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/bin/ytm-import revisar
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/bin/ytm-import volumen
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/bin/ytm-import letras
+Nice=10

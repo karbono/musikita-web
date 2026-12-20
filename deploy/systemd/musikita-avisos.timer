@@ -1,0 +1,10 @@
+[Unit]
+Description=Timer de avisos Telegram agrupados de MusiKita
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

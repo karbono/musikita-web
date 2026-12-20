@@ -1,0 +1,34 @@
+# Ejemplo de proxy inverso Nginx con HTTPS para MusiKita Web.
+# Define MUSIKITA_PUBLIC_HOST=music.example.com en musikita.env
+# y añade las IPs de este proxy en MUSIKITA_TRUSTED_PROXIES (por defecto 127.0.0.1,::1).
+
+server {
+    listen 80;
+    server_name music.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name music.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/music.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/music.example.com/privkey.pem;
+
+    client_max_body_size 16m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8088;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Imprescindible para streaming fluido de audio (/rest/stream.view) y vídeo (/api/ver/)
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}

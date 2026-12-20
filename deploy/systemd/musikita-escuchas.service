@@ -1,0 +1,9 @@
+[Unit]
+Description=MusiKita — cosecha de escuchas desde journalctl de Navidrome
+After=navidrome.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/musikita
+EnvironmentFile=-/etc/musikita/musikita.env
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/bin/ytm-escuchas

@@ -1,0 +1,11 @@
+[Unit]
+Description=MusiKita — recomendaciones (Last.fm), novedades y géneros
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/musikita
+EnvironmentFile=-/etc/musikita/musikita.env
+TimeoutStartSec=1800
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/bin/ytm-recomendar todo
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/bin/ytm-generos --escribir

@@ -1,0 +1,14 @@
+[Unit]
+Description=MusiKita Web — interfaz y API para Navidrome / OpenSubsonic
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/musikita
+EnvironmentFile=-/etc/musikita/musikita.env
+ExecStart=/opt/musikita/venv/bin/python /opt/musikita/web.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
