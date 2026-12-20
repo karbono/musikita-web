@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>MusiKita</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="stylesheet" href="/static/v39/style.css">
+  <link rel="stylesheet" href="/static/v39/view.css">
+</head>
+<body>
+  <div id="ambient-images" class="ambient-images" aria-hidden="true"><div class="amb-layer"></div><div class="amb-layer"></div></div>
+  <canvas id="ambient-bg" class="ambient-bg" aria-hidden="true"></canvas>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Navegación">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="" width="26" height="26">
+        <span>MusiKita</span>
+        <button id="fold" class="btn-icon" data-icon="fold" aria-label="Plegar menú" title="Plegar menú"></button>
+      </div>
+
+      <button class="quick-search-btn" id="btn-quick-search" title="Buscar (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        <span class="truncate">Buscar música...</span>
+        <kbd>/</kbd>
+      </button>
+
+      <nav class="nav">
+        <button class="nav-btn" data-tab="home">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>
+          </svg>
+          <span>Inicio</span>
+        </button>
+        <button class="nav-btn" data-tab="discover">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>
+          </svg>
+          <span>Descubrir</span>
+        </button>
+        <button class="nav-btn" data-tab="yt">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+          </svg>
+          <span>Buscar</span>
+        </button>
+        <button class="nav-btn" data-tab="library">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19V5a2 2 0 0 1 2-2h2v18H6a2 2 0 0 1-2-2Z"/><path d="M10 3h3v18h-3z"/><path d="m16 4 4 1-3 16-4-1Z"/>
+          </svg>
+          <span>Biblioteca</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-playlists">
+        <div class="sidebar-sec-head">
+          <span>Tus playlists</span>
+          <button class="btn-icon sb-add-btn" id="btn-sb-new-pl" title="Nueva playlist" aria-label="Crear playlist">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+          </button>
+        </div>
+        <div class="sb-pl-list" id="sidebar-playlists"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="user-pill" id="btn-user-pill" title="Cuenta y apariencia">
+          <span class="user-avatar" id="user-avatar">♪</span>
+          <span class="user-pill-meta">
+            <span class="truncate" id="user-pill-name">—</span>
+            <span class="muted small truncate" id="user-pill-mood">Tu atmósfera</span>
+          </span>
+        </button>
+        <button class="side-action" id="btn-downloads">
+          <span class="row gap-xs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>
+            </svg>
+            <span>Descargas</span>
+          </span>
+          <span class="badge hidden" id="dl-badge">0</span>
+        </button>
+        <button class="side-action" id="btn-following">
+          <span class="row gap-xs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+            <span>Siguiendo</span>
+          </span>
+        </button>
+        <button class="side-action" id="btn-settings">
+          <span class="row gap-xs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.42 1.09H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+            </svg>
+            <span>Ajustes</span>
+          </span>
+        </button>
+      </div>
+      <div id="resize-nav" role="separator" aria-label="Ancho del menú" aria-orientation="vertical" aria-valuemin="210" aria-valuemax="380" tabindex="0"></div>
+    </aside>
+
+    <header class="mobile-topbar" aria-label="Acciones rápidas">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="" width="22" height="22">
+        <span>MusiKita</span>
+      </div>
+      <div class="row gap-xs">
+        <button class="btn-sm" id="btn-downloads-mob" aria-label="Descargas" title="Descargas">
+          <span data-icon="down"></span>
+          <span class="badge hidden" id="dl-badge-mob">0</span>
+        </button>
+        <button class="btn-sm" id="btn-following-mob" aria-label="Siguiendo" title="Siguiendo" data-icon="follow"></button>
+        <button class="btn-icon" id="btn-settings-mob" title="Ajustes" aria-label="Ajustes" data-icon="filter"></button>
+      </div>
+    </header>
+
+    <main class="main" id="main-view">
+      <div class="empty-state">Cargando...</div>
+    </main>
+
+    <aside class="queue-drawer hidden" id="queue-drawer" aria-label="Cola de reproducción">
+      <div class="queue-header">
+        <div style="min-width:0">
+          <h3>Cola</h3>
+          <span class="muted small truncate" id="queue-mode-label" style="display:block"></span>
+        </div>
+        <button class="btn-icon" id="btn-close-queue" title="Cerrar cola" aria-label="Cerrar cola">✕</button>
+        <div class="row gap-xs wrap queue-tools">
+          <button class="btn-icon" id="btn-q-shuffle" title="Aleatorio" aria-label="Modo aleatorio">⇄</button>
+          <button class="btn-icon" id="btn-q-repeat" title="Repetir" aria-label="Modo repetición">↻</button>
+          <button class="btn-sm hidden" id="btn-save-radio" title="Guardar cola como playlist">Guardar lista</button>
+          <button class="btn-sm" id="btn-clear-queue" title="Vaciar la cola">Limpiar</button>
+        </div>
+      </div>
+      <div class="queue-radio-status hidden" id="queue-radio-status"></div>
+      <div class="queue-list" id="queue-list"></div>
+    </aside>
+
+    <aside class="queue-drawer lyrics-drawer hidden" id="lyrics-drawer" aria-label="Letra de la canción">
+      <div class="queue-header">
+        <div style="min-width:0">
+          <h3>Letra</h3>
+          <span class="muted small truncate" id="lyrics-meta" style="display:block">Sin reproducción</span>
+        </div>
+        <div class="row gap-xs">
+          <button class="btn-icon" id="btn-close-lyrics" title="Cerrar letra" aria-label="Cerrar letra">✕</button>
+        </div>
+      </div>
+      <div class="lyrics-body" id="lyrics-body">
+        <div class="empty-state">Reproduce una canción para ver su letra</div>
+      </div>
+    </aside>
+  </div>
+
+  <section class="now-playing hidden" id="now-playing-view" aria-label="Ahora suena">
+    <img class="np-backdrop" id="np-backdrop" src="/static/icon.svg" alt="" aria-hidden="true">
+    <header class="np-header">
+      <div class="row gap-sm" style="min-width:0">
+        <span class="mood-pill" id="np-context">Reproduciendo ahora</span>
+      </div>
+      <div class="np-mob-tabs" role="group" aria-label="Secciones de Ahora suena">
+        <button class="chip active" data-np-mob-tab="stage" aria-pressed="true">Reproductor</button>
+        <button class="chip" data-np-mob-tab="lyrics" aria-pressed="false">Letra</button>
+        <button class="chip" data-np-mob-tab="queue" aria-pressed="false">Cola</button>
+      </div>
+      <div class="row gap-xs">
+        <button class="btn-icon" data-sleep data-icon="moon" title="Temporizador" aria-label="Temporizador"></button>
+        <button class="btn-icon desktop-only" data-compact data-icon="pip" aria-label="Mini reproductor" title="Mini reproductor"></button>
+        <button class="btn-icon" id="np-devices" data-sync-devices title="Conectar a un dispositivo" aria-label="Conectar a un dispositivo" aria-haspopup="dialog" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
+        </button>
+        <button class="btn-icon" id="btn-close-np" title="Cerrar Ahora suena (Esc)" aria-label="Cerrar Ahora suena">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
+    
+      </div>
+    </header>
+
+    <div class="np-grid" data-mob-panel="stage">
+      <div class="np-stage">
+        <div class="np-visual">
+          <div class="np-art">
+            <img class="np-cover" id="np-cover" src="/static/icon.svg" alt="Carátula en reproducción">
+            <div class="np-video-wrap hidden" id="np-video-wrap">
+              <video id="np-video" muted playsinline preload="auto" disablepictureinpicture aria-label="Videoclip del tema"></video>
+            </div>
+          </div>
+          <div class="np-media-row">
+            <div class="np-media-toggle" role="group" aria-label="Mostrar carátula o videoclip">
+              <button class="chip" type="button" data-np-media="cover" aria-pressed="true">Carátula</button>
+              <button class="chip" type="button" data-np-media="video" aria-pressed="false">Vídeo</button>
+            </div>
+            <span class="muted small" id="np-video-status" role="status" aria-live="polite"></span>
+            <button class="btn-sm hidden" type="button" id="np-video-own">Ver videoclip con su sonido</button>
+            <button class="btn-sm hidden" type="button" id="np-video-full" aria-label="Pantalla completa" title="Pantalla completa (doble clic en el vídeo)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg><span>Pantalla completa</span></button>
+          </div>
+        </div>
+        <div class="np-track-info">
+          <h2 id="np-title" class="truncate">Sin reproducción</h2>
+          <div class="row gap-xs wrap np-links">
+            <button class="btn-sm" id="np-artist-btn">—</button>
+            <button class="btn-sm hidden" id="np-album-btn">—</button>
+          </div>
+        </div>
+        <div class="player-progress np-progress">
+          <span id="np-cur" class="time">0:00</span>
+          <input type="range" id="np-seek-bar" min="0" max="1000" step="1" value="0" aria-label="Progreso en Ahora suena">
+          <span id="np-dur" class="time">0:00</span>
+        </div>
+        <div class="np-controls">
+          <button class="btn-icon" id="np-shuffle" title="Aleatorio" aria-label="Aleatorio">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>
+          </button>
+          <button class="btn-icon" id="np-prev" title="Anterior" aria-label="Anterior">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zm3.5 7 10.5 7V5z"/></svg>
+          </button>
+          <button class="btn-play np-play" id="np-play" title="Reproducir / Pausar" aria-label="Reproducir o pausar">
+            <svg class="ico-play" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="ico-pause" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+          </button>
+          <button class="btn-icon" id="np-next" title="Siguiente" aria-label="Siguiente">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 19l10.5-7L4 5z"/></svg>
+          </button>
+          <button class="btn-icon" id="np-repeat" title="Repetir" aria-label="Repetir">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+            <span class="rep-one-badge" aria-hidden="true">1</span>
+          </button>
+        </div>
+        <div class="row gap-sm wrap np-extra-actions">
+          <button class="btn-sm" id="np-like" title="Me gusta (L)">
+            <svg class="ico-heart-line" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+            <svg class="ico-heart-fill" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+            <span>Me gusta</span>
+          </button>
+          <button class="btn-sm" id="np-dislike" title="Marcar como no me gusta y pasar al siguiente"><span data-icon="dislike"></span>No me gusta</button>
+          <button class="btn-sm accent" id="np-radio"><span data-icon="radio"></span><span id="np-radio-label">Crear radio</span></button>
+        </div>
+      </div>
+
+      <div class="np-side">
+        <div class="np-side-tabs">
+          <button class="chip active" data-np-tab="lyrics">Letra</button>
+          <button class="chip" data-np-tab="queue">A continuación</button>
+        </div>
+        <div class="np-side-panel" id="np-lyrics-body">
+          <div class="empty-state">Reproduce una canción para ver su letra</div>
+        </div>
+        <div class="np-side-panel hidden" id="np-queue-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="preview-pill hidden" id="preview-pill">
+    <span class="preview-dot" aria-hidden="true"></span>
+    <span id="preview-text" class="truncate">Adelanto...</span>
+    <button class="btn-sm" id="btn-stop-preview">Parar</button>
+  </div>
+
+  <div class="sync-pill hidden" id="sync-resume" role="status">
+    <div class="sync-pill-txt">
+      <strong>Seguir donde lo dejaste</strong>
+      <span id="sync-resume-sub" class="truncate muted small"></span>
+    </div>
+    <button class="btn-sm accent" id="sync-resume-go">Continuar</button>
+    <button class="btn-icon" id="sync-resume-x" title="Descartar" aria-label="Descartar">✕</button>
+  </div>
+  <button class="sync-pill sync-pill-btn hidden" id="sync-autoplay">Pulsa para reproducir aquí</button>
+
+  <div class="devices-backdrop hidden" id="devices-backdrop"></div>
+  <div class="devices-pop hidden" id="devices-pop" role="dialog" aria-label="Conectar a un dispositivo" tabindex="-1">
+    <div class="dev-head">
+      <h3>Conectar a un dispositivo</h3>
+      <button class="btn-icon" id="devices-close" title="Cerrar" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="dev-list" id="devices-list"></div>
+    <p class="dev-empty muted small" id="devices-empty">No hay otros dispositivos con tu cuenta ahora mismo. Abre MusiKita en otro y aparecerá aquí.</p>
+  </div>
+
+  <footer class="player-bar">
+    <div class="player-track" role="button" tabindex="0" aria-labelledby="p-title p-artist p-remote-txt p-action" title="Abrir Ahora suena">
+      <span id="p-action" hidden>Abrir Ahora suena</span>
+      <div class="p-cover-wrap">
+        <img id="p-cover" class="p-cover" src="/static/icon.svg" alt="Carátula en reproducción">
+      </div>
+      <div class="p-meta">
+        <div id="p-title" class="p-title truncate">Sin reproducción</div>
+        <div class="row gap-xs">
+          <span class="mini-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div id="p-artist" class="p-artist truncate muted">—</div>
+        </div>
+        <div id="p-remote" class="p-remote hidden">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
+          <span id="p-remote-txt" class="truncate"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="player-center">
+      <div class="player-controls">
+        <button class="btn-icon" id="btn-shuffle" title="Aleatorio" aria-label="Aleatorio">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg>
+        </button>
+        <button class="btn-icon" id="btn-prev" title="Anterior" aria-label="Anterior">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zm3.5 7 10.5 7V5z"/></svg>
+        </button>
+        <button class="btn-play" id="btn-play" title="Reproducir / Pausar" aria-label="Reproducir o pausar">
+          <svg class="ico-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="ico-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+        </button>
+        <button class="btn-icon" id="btn-next" title="Siguiente" aria-label="Siguiente">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 19l10.5-7L4 5z"/></svg>
+        </button>
+        <button class="btn-icon" id="btn-repeat" title="Repetir" aria-label="Repetir">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+          <span class="rep-one-badge" aria-hidden="true">1</span>
+        </button>
+      </div>
+      <div class="player-progress">
+        <span id="p-cur" class="time">0:00</span>
+        <input type="range" id="seek-bar" min="0" max="1000" step="1" value="0" aria-label="Progreso de la canción" aria-valuetext="0:00 de 0:00">
+        <span id="p-dur" class="time">0:00</span>
+      </div>
+    </div>
+
+    <div class="player-right">
+      <button class="btn-icon" id="btn-like" title="Me gusta (L)" aria-label="Me gusta">
+        <svg class="ico-heart-line" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+        <svg class="ico-heart-fill" width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-dislike" title="No me gusta (salta)" aria-label="No me gusta">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M17 14V2"/>
+          <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>
+        </svg>
+      </button>
+      <button class="btn-icon" id="btn-lyrics" title="Letra (Y)" aria-label="Mostrar letra">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-queue" title="Cola (Q)" aria-label="Cola de reproducción">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h14M3 12h14M3 18h10"/><path d="m18 15 3 2-3 2v-4Z"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-devices" data-sync-devices title="Conectar a un dispositivo" aria-label="Conectar a un dispositivo" aria-haspopup="dialog" aria-expanded="false">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-mute" title="Silenciar (M)" aria-label="Silenciar o activar sonido">
+        <svg class="ico-vol" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <svg class="ico-muted" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+      </button>
+      <input type="range" id="vol-bar" min="0" max="1" step="0.02" value="1" class="vol-range" aria-label="Volumen" aria-valuetext="100%">
+      <button class="btn-icon wide-only" data-compact data-icon="pip" aria-label="Mini reproductor" title="Mini reproductor"></button>
+      <button class="btn-icon" id="btn-now-playing" title="Ahora suena (F)" aria-label="Abrir vista Ahora suena">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <nav class="bottom-nav" aria-label="Navegación móvil">
+    <button class="nav-btn" data-tab="home">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+      <span>Inicio</span>
+    </button>
+    <button class="nav-btn" data-tab="discover">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/></svg>
+      <span>Descubrir</span>
+    </button>
+    <button class="nav-btn" data-tab="yt">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>Buscar</span>
+    </button>
+    <button class="nav-btn" data-tab="library">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h2v18H6a2 2 0 0 1-2-2Z"/><path d="M10 3h3v18h-3z"/><path d="m16 4 4 1-3 16-4-1Z"/></svg>
+      <span>Biblioteca</span>
+    </button>
+  </nav>
+
+  <dialog id="videoclip-dialog" class="modal" aria-labelledby="videoclip-title">
+    <div class="modal-box videoclip-box">
+      <div class="row between">
+        <h2 id="videoclip-title">Videoclip</h2>
+        <button class="btn-icon" type="button" id="videoclip-close" aria-label="Cerrar videoclip">✕</button>
+      </div>
+      <video id="videoclip-video" controls playsinline disablepictureinpicture aria-label="Videoclip con su sonido"></video>
+      <audio id="videoclip-audio" preload="auto"></audio>
+      <p class="muted small">La música se ha pausado. Al cerrar, puedes seguir donde estabas.</p>
+    </div>
+  </dialog>
+
+  <dialog id="login-dialog" class="modal" aria-labelledby="login-title">
+    <form id="login-form" class="modal-box">
+      <h2 id="login-title">Conectar con Navidrome</h2>
+      <p class="muted small">Misma cuenta que usas en la app del móvil.</p>
+      <label class="field">
+        <span>Usuario</span>
+        <input type="text" maxlength="64" id="login-user" required autocomplete="username">
+      </label>
+      <label class="field">
+        <span>Contraseña</span>
+        <input type="password" id="login-pass" required autocomplete="current-password">
+      </label>
+      <div id="login-err" class="error-text hidden"></div>
+      <div class="row end gap-sm">
+        <button type="submit" class="btn-primary">Entrar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="modal-dialog" class="modal" closedby="any" aria-label="Opciones y detalles">
+    <div class="modal-box" id="modal-body"></div>
+  </dialog>
+
+  <div id="undo-stack" role="status"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <audio id="audio-main" preload="auto"></audio>
+  <audio id="audio-preview" preload="auto"></audio>
+
+  <script type="module" src="/static/v39/app.js"></script>
+</body>
+</html>

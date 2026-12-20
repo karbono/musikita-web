@@ -1,0 +1,418 @@
+// Videoclips en «Ahora suena»: carátula o vídeo oficial, en silencio y sincronizado con el
+// audio de Navidrome. El servidor (/api/videoclip) busca el vídeo y calcula el desfase de la
+// intro comparando el audio; solo devuelve "ok" si cuadra en varios puntos del tema. Si es el
+// mismo tema con cortes ("no_coincide"), se ofrece verlo aparte con su propio sonido.
+import { apiJson, conAuth } from "./api.js";
+import * as player from "./player.js";
+
+const PREF = "musikita_np_media";          // "cover" | "video"
+const SONDEO_MS = 4000;                     // reintento mientras el servidor calcula
+const SONDEO_MAX = 20;
+const TEXTOS = {
+  pendiente: "Buscando el videoclip…",
+  sin_video: "Este tema no tiene videoclip",
+  no_coincide: "El videoclip no coincide con esta versión",
+  error: "No se pudo preparar el videoclip; se reintentará más tarde",
+  remoto: "El vídeo solo se ve cuando suena en este dispositivo",
+  fallo: "No se pudo cargar el vídeo",
+};
+
+const SALTO_ESPERA_MS = 3000;
+const SALTO_ADELANTO_MAX = 3;               // segundos
+const saltos = new WeakMap();               // elemento de vídeo -> último salto
+let reloj = () => performance.now();
+export function _relojDePrueba(fn) { reloj = fn; }
+// el usuario movió la barra: el siguiente salto del vídeo va sin espera ni adelanto
+export function olvidarSaltos(el) { saltos.delete(el); }
+
+// esclavo.currentTime debe ir a maestro.currentTime + desfase. Corrige saltos grandes de
+// golpe y derivas pequeñas ajustando la velocidad, para que no se note.
+export function seguir(maestro, esclavo, desfase) {
+  const objetivo = maestro.currentTime + desfase;
+  const dur = esclavo.duration;
+  if (objetivo < 0 || (Number.isFinite(dur) && dur > 0 && objetivo > dur - 0.05)) {
+    if (!esclavo.paused) esclavo.pause();
+    return "fuera";
+  }
+  const rate = maestro.playbackRate || 1;
+  if (maestro.paused) {
+    if (!esclavo.paused) esclavo.pause();
+    if (Math.abs(esclavo.currentTime - objetivo) > 0.25) esclavo.currentTime = objetivo;
+    return "ok";
+  }
+  const d = esclavo.currentTime - objetivo;
+  if (Math.abs(d) > 0.75 && !esclavo.seeking) {
+    // Con red lenta cada salto pide otro trozo y el vídeo se queda en fotogramas sueltos
+    // si se salta sin parar: entre saltos se deja cargar 3 s, y si el anterior no bastó, se
+    // apunta un poco por delante para que el audio llegue cuando el vídeo ya está listo.
+    // (solo mientras el vídeo está cargando: con datos de sobra se salta al momento)
+    const ahora = reloj();
+    const prev = saltos.get(esclavo);
+    const cargando = (esclavo.readyState ?? 4) < 3;
+    if (prev && cargando && ahora - prev.at < SALTO_ESPERA_MS) return "ok";
+    if (prev && cargando && d > 0) return "ok";   // va por delante cargando: que llegue el audio
+    const seguido = cargando && prev && ahora - prev.at < SALTO_ESPERA_MS * 3;
+    const adelanto = seguido ? Math.min(SALTO_ADELANTO_MAX, (prev.adelanto || 0) + 1) : 0;
+    saltos.set(esclavo, { at: ahora, adelanto });
+    esclavo.currentTime = objetivo + adelanto * rate;
+    esclavo.playbackRate = rate;
+  } else if (Math.abs(d) > 0.04) {
+    // proporcional: medio segundo de retraso se recupera en ~5 s (velocidad ±10 % como mucho)
+    esclavo.playbackRate = rate * (1 - Math.max(-0.1, Math.min(0.1, d * 0.2)));
+  } else {
+    esclavo.playbackRate = rate;
+  }
+  if (esclavo.paused) esclavo.play().catch(() => {});
+  return "ok";
+}
+
+// Códecs a probar, en orden. "av1vp9" deja que el servidor elija AV1 o VP9 (el de más
+// resolución; YouTube suele dar 720p/1080p solo en AV1 y pesa menos que H.264). Chromium libre
+// (Linux) no trae H.264; Safari no siempre VP9 ni AV1.
+export function codecsPreferidos(probar, esSafari) {
+  const vp9 = probar('video/webm; codecs="vp9"');
+  const av1 = probar('video/mp4; codecs="av01.0.08M.08"');
+  const avc = probar('video/mp4; codecs="avc1.4d401e"');
+  const libre = vp9 === "probably" && av1 === "probably" ? "probably" : "";
+  const orden = esSafari
+    ? [["avc1", avc], ["vp9", vp9]]
+    : [["av1vp9", libre], ["vp9", vp9], ["avc1", avc]];
+  const si = orden.filter(([, r]) => r === "probably").map(([c]) => c);
+  const quiza = orden.filter(([, r]) => r === "maybe").map(([c]) => c);
+  const lista = [...si, ...quiza];
+  return lista.length ? lista : ["avc1"];
+}
+
+export const esMovil = (ua = navigator.userAgent) => /Android|iPhone|iPad|Mobile/i.test(ua);
+
+const TIPO_720 = {
+  av1vp9: ['video/mp4; codecs="av01.0.05M.08"', 'video/webm; codecs="vp9"'],
+  vp9: ['video/webm; codecs="vp9"'],
+  avc1: ['video/mp4; codecs="avc1.4d401f"'],
+};
+
+// En el móvil, AV1/VP9 suele ir por software (tirones y batería): primero los códecs que el
+// teléfono decodifica por hardware (powerEfficient). El orden relativo se mantiene.
+export async function ordenarPorHardware(codecs, info) {
+  const marca = await Promise.all(codecs.map(async (c) => {
+    try {
+      const rs = await Promise.all((TIPO_720[c] || []).map((contentType) => info({
+        type: "file",
+        video: { contentType, width: 1280, height: 720, bitrate: 1_500_000, framerate: 30 },
+      })));
+      // av1vp9: el servidor puede dar cualquiera de los dos, así que tienen que valer ambos
+      return rs.length > 0 && rs.every((r) => r.supported && r.powerEfficient);
+    } catch {
+      return false;
+    }
+  }));
+  const hw = codecs.filter((_, i) => marca[i]);
+  return [...hw, ...codecs.filter((_, i) => !marca[i])];
+}
+
+function urlVer(video, codec, alto = 720) {
+  return conAuth(`/api/ver/${encodeURIComponent(video)}?codec=${codec}&alto=${alto}`);
+}
+
+// 1080p solo cuando se nota: a pantalla completa o si el recuadro (unos 720 px como mucho)
+// ocupa más de ~1300 píxeles físicos (pantallas de alta densidad).
+// `fluido1080` = el navegador dice que decodifica 1080p con fluidez (mediaCapabilities).
+export function altoParaPantalla({ pantallaCompleta, anchoVentana, anchoPantalla, dpr, fluido1080 = true }) {
+  const px = (pantallaCompleta ? anchoPantalla : Math.min(720, anchoVentana * 0.55)) * (dpr || 1);
+  return px > 1300 && fluido1080 ? 1080 : 720;
+}
+
+// Se decide al cargar cada vídeo. No cambiar el src de un clip que ya tiene búfer.
+export function limiteRed(red) {
+  if (red?.saveData || ["slow-2g", "2g"].includes(red?.effectiveType)) return 360;
+  if (red?.effectiveType === "3g") return 480;
+  return 1080;
+}
+
+// Pregunta al navegador si puede con 1080p de ese códec sin tirones (portátiles viejos con AV1).
+async function puedeCon1080(codec) {
+  const tipos = {
+    av1vp9: 'video/mp4; codecs="av01.0.08M.08"',
+    vp9: 'video/webm; codecs="vp9"',
+    avc1: 'video/mp4; codecs="avc1.640028"',
+  };
+  try {
+    const r = await navigator.mediaCapabilities.decodingInfo({
+      type: "file",
+      video: { contentType: tipos[codec], width: 1920, height: 1080, bitrate: 2_000_000, framerate: 30 },
+    });
+    return Boolean(r.supported && r.smooth);
+  } catch {
+    return true;   // sin la API (navegadores viejos): se decide solo por tamaño
+  }
+}
+
+function limpiar(el) {
+  if (!el) return;
+  el.pause();
+  el.removeAttribute("src");
+  el.load();
+}
+
+let iniciado = false;
+
+export function initVideoclip({ toast = () => {} } = {}) {
+  if (iniciado) return;   // boot() se repite tras volver a iniciar sesión
+  iniciado = true;
+  const audio = document.getElementById("audio-main");
+  const view = document.getElementById("now-playing-view");
+  const cover = document.getElementById("np-cover");
+  const wrap = document.getElementById("np-video-wrap");
+  const video = document.getElementById("np-video");
+  const estadoEl = document.getElementById("np-video-status");
+  const btnPropio = document.getElementById("np-video-own");
+  const btnCompleta = document.getElementById("np-video-full");
+  const botones = [...document.querySelectorAll("[data-np-media]")];
+  const dlg = document.getElementById("videoclip-dialog");
+  const dlgVideo = document.getElementById("videoclip-video");
+  const dlgAudio = document.getElementById("videoclip-audio");
+  if (!audio || !view || !video || !wrap || !cover) return;
+
+  let modo = localStorage.getItem(PREF) === "video" ? "video" : "cover";
+  let temaId = null;          // tema de Navidrome que suena
+  let info = null;            // respuesta del servidor para temaId
+  let sondeos = 0;
+  let sondeoTimer = null;
+  let remoto = false;
+  let fallo = false;
+  let srcPuesto = null;
+  let listo = false;           // el vídeo ya tiene imagen (no se oculta al buscar)
+  const esSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox/.test(navigator.userAgent);
+  let codecs = codecsPreferidos((t) => video.canPlayType(t), esSafari);
+  let codecIdx = 0;
+  const movil = esMovil();
+  // hasta saber qué decodifica por hardware no se pide vídeo (tarda milisegundos)
+  let codecsListos = !movil || !navigator.mediaCapabilities;
+  if (!codecsListos) {
+    ordenarPorHardware(codecs, (cfg) => navigator.mediaCapabilities.decodingInfo(cfg))
+      .then((orden) => { if (!srcPuesto) codecs = orden; })
+      .finally(() => { codecsListos = true; tick(); });
+  }
+  const enCompleta = () => document.fullscreenElement === wrap;
+  const fluido = {};             // códec -> puede con 1080p
+  for (const c of codecs) puedeCon1080(c).then((ok) => { fluido[c] = ok; });
+  const altoActual = () => Math.min(limiteRed(navigator.connection), movil ? 720 : altoParaPantalla({
+    pantallaCompleta: enCompleta() || (screen.width * devicePixelRatio >= 1920 && !navigator.connection?.saveData),
+    anchoVentana: innerWidth,
+    anchoPantalla: screen.width, dpr: devicePixelRatio,
+    fluido1080: fluido[codecs[codecIdx]] !== false,
+  }));
+
+  const visible = () => !view.classList.contains("hidden") && !document.hidden;
+
+  function pintarBotones() {
+    for (const b of botones) {
+      const on = b.dataset.npMedia === modo;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  function texto(t) {
+    if (estadoEl && estadoEl.textContent !== (t || "")) estadoEl.textContent = t || "";
+  }
+
+  function mostrarVideo(si) {
+    if (!si && enCompleta()) document.exitFullscreen().catch(() => {});
+    btnCompleta?.classList.toggle("hidden", !si);
+    wrap.classList.toggle("hidden", !si);
+    cover.classList.toggle("hidden", si);
+    view.classList.toggle("np-video-mode", si);
+  }
+
+  // Decide qué se ve y sincroniza. Se llama cada 250 ms y en los eventos del audio.
+  function tick() {
+    const quiere = modo === "video" && visible();
+    if (quiere && diferido && temaId && !remoto) void pedir();
+    btnPropio?.classList.toggle("hidden", !(modo === "video" && info?.estado === "no_coincide" && info.video));
+    if (!quiere) {
+      mostrarVideo(false);
+      if (!video.paused) video.pause();
+      if (modo !== "video") texto("");
+      return;
+    }
+    if (remoto) { mostrarVideo(false); if (!video.paused) video.pause(); texto(TEXTOS.remoto); return; }
+    if (!temaId) { mostrarVideo(false); texto(""); return; }
+    if (!info || info.estado !== "ok") {
+      mostrarVideo(false);
+      texto(info ? TEXTOS[info.estado] || "" : TEXTOS.pendiente);
+      return;
+    }
+    if (fallo) { mostrarVideo(false); texto(TEXTOS.fallo); return; }
+    if (!codecsListos) { mostrarVideo(false); texto(TEXTOS.pendiente); return; }
+    // Redimensionar el mismo elemento conserva el búfer y la posición. Cambiar src al
+    // entrar o salir de pantalla completa obligaba a Firefox a cargar y buscar de nuevo.
+    const clave = `${info.video}|${codecs[codecIdx]}`;
+    if (srcPuesto !== clave) {
+      srcPuesto = clave;
+      listo = false;
+      olvidarSaltos(video);
+      video.src = urlVer(info.video, codecs[codecIdx], altoActual());
+    }
+    if (!listo) {
+      if (video.readyState < 3) { mostrarVideo(false); texto("Cargando vídeo…"); return; }
+      listo = true;
+    }
+    texto("");
+    // final distinto en el vídeo (outro cambiada): a partir de `hasta` vuelve la carátula
+    const hasta = Number(info.hasta) || 0;
+    const r = hasta && audio.currentTime >= hasta
+      ? (video.paused || video.pause(), "fuera")
+      : seguir(audio, video, Number(info.desfase) || 0);
+    mostrarVideo(r === "ok");
+  }
+
+  const urlInfo = (id) =>
+    `/api/videoclip?id=${encodeURIComponent(id)}&codec=${codecs[codecIdx]}&alto=${altoActual()}`;
+
+  // El servidor calcula el videoclip del tema siguiente mientras suena este: al llegar, ya está.
+  const precargados = new Set();
+  function precargarSiguiente() {
+    const st = player.state;
+    if (remoto || modo !== "video" || !visible() || limiteRed(navigator.connection) < 720) return;
+    const t = st.queue?.[st.index + 1];
+    const id = t && t.id && !t.isPreview ? String(t.id) : null;
+    const clave = `${id}|${codecs[codecIdx]}|${altoActual()}`;   // otro formato: se vuelve a precargar
+    if (!id || precargados.has(clave)) return;
+    precargados.add(clave);
+    if (precargados.size > 200) precargados.clear();
+    apiJson(urlInfo(id)).catch(() => precargados.delete(clave));
+  }
+
+  let diferido = false;
+  async function pedir() {
+    clearTimeout(sondeoTimer);
+    const id = temaId;
+    if (!id || modo !== "video" || remoto) return;
+    diferido = !visible();
+    if (diferido) return;
+    try {
+      const r = await apiJson(urlInfo(id));
+      if (id !== temaId) return;            // cambió de tema mientras tanto
+      info = r;
+      if (r.estado !== "pendiente") precargarSiguiente();
+      if (r.estado === "pendiente" && sondeos++ < SONDEO_MAX) {
+        sondeoTimer = setTimeout(pedir, SONDEO_MS);
+      } else if (r.estado === "pendiente") {
+        info = { estado: "error" };
+      }
+    } catch {
+      if (id === temaId) info = { estado: "error" };
+    }
+    tick();
+  }
+
+  function cambiarTema(id) {
+    if (id === temaId) return;
+    temaId = id;
+    diferido = false;
+    info = null;
+    sondeos = 0;
+    fallo = false;
+    srcPuesto = null;
+    listo = false;
+    codecIdx = 0;
+    clearTimeout(sondeoTimer);
+    limpiar(video);
+    mostrarVideo(false);
+    if (modo === "video") pedir();
+    tick();
+  }
+
+  player.subscribe((st) => {
+    const eraRemoto = remoto;
+    remoto = Boolean(st.remote);
+    const t = st.queue?.[st.index];
+    const id = t && t.id && !t.isPreview ? String(t.id) : null;
+    // de mando a local con el mismo tema: en remoto no se pidió nada, hay que pedirlo ahora
+    if (eraRemoto && !remoto && id === temaId && !info && modo === "video") pedir();
+    cambiarTema(id);
+  });
+
+  for (const b of botones) {
+    b.addEventListener("click", () => {
+      modo = b.dataset.npMedia === "video" ? "video" : "cover";
+      localStorage.setItem(PREF, modo);
+      pintarBotones();
+      if (modo === "video" && (!info || info.estado === "pendiente" || info.estado === "error" || fallo)) {
+        // reintento manual: se reinicia el estado de error y se vuelve a preguntar
+        sondeos = 0; fallo = false; codecIdx = 0; srcPuesto = null; listo = false;
+        pedir();
+      }
+      tick();
+    });
+  }
+
+  video.addEventListener("error", () => {
+    if (!video.getAttribute("src")) return;
+    if (codecIdx + 1 < codecs.length) codecIdx++;   // prueba el otro códec antes de rendirse
+    else fallo = true;
+    tick();
+  });
+  video.addEventListener("canplay", tick);
+  document.addEventListener("visibilitychange", tick);
+  audio.addEventListener("seeking", () => olvidarSaltos(video));
+  btnCompleta?.addEventListener("click", () => {
+    if (enCompleta()) document.exitFullscreen().catch(() => {});
+    else wrap.requestFullscreen?.().catch(() => toast("No se pudo poner a pantalla completa"));
+  });
+  video.addEventListener("dblclick", () => btnCompleta?.click());
+  document.addEventListener("fullscreenchange", tick);
+  for (const ev of ["play", "pause", "seeked", "ratechange"]) audio.addEventListener(ev, tick);
+  setInterval(tick, 250);
+
+  // --- Ver el videoclip aparte, con su propio sonido (pausa la música) ---
+  let dlgTimer = null;
+  let dlgVideoId = null;        // el tema puede cambiar con el diálogo abierto
+  function cerrarPropio() {
+    dlgVideoId = null;
+    clearInterval(dlgTimer);
+    limpiar(dlgVideo);
+    limpiar(dlgAudio);
+    if (dlg?.open) dlg.close();
+  }
+  btnPropio?.addEventListener("click", () => {
+    if (!dlg || !info?.video) return;
+    if (!audio.paused) audio.pause();
+    dlgCodec = codecIdx;
+    dlgVideoId = info.video;
+    dlgAudio.volume = audio.volume;
+    dlgAudio.muted = audio.muted;
+    dlgVideo.src = urlVer(dlgVideoId, codecs[dlgCodec], Math.min(720, limiteRed(navigator.connection)));
+    dlgAudio.src = conAuth(`/api/oir/${encodeURIComponent(dlgVideoId)}`);
+    dlg.showModal();
+    dlgVideo.play().catch(() => {});
+    // el vídeo manda (tiene los controles); el audio le sigue
+    clearInterval(dlgTimer);
+    dlgTimer = setInterval(() => seguir(dlgVideo, dlgAudio, 0), 250);
+  });
+  for (const ev of ["play", "pause", "seeked"]) {
+    dlgVideo?.addEventListener(ev, () => { if (dlgVideo.getAttribute("src")) seguir(dlgVideo, dlgAudio, 0); });
+  }
+  let dlgCodec = 0;
+  dlgVideo?.addEventListener("error", () => {
+    if (!dlgVideo.getAttribute("src") || !dlgVideoId) return;
+    if (dlgCodec + 1 < codecs.length) {
+      dlgCodec++;
+      dlgVideo.src = urlVer(dlgVideoId, codecs[dlgCodec], Math.min(720, limiteRed(navigator.connection)));
+      dlgVideo.play().catch(() => {});
+    } else {
+      toast("No se pudo cargar el videoclip");
+      cerrarPropio();
+    }
+  });
+  dlgAudio?.addEventListener("error", () => {
+    if (dlgAudio.getAttribute("src")) toast("No se pudo cargar el sonido del videoclip");
+  });
+  document.getElementById("videoclip-close")?.addEventListener("click", cerrarPropio);
+  dlg?.addEventListener("close", cerrarPropio);
+
+  pintarBotones();
+  player.refresh();             // toma el tema que ya suena (cola restaurada antes de iniciar)
+  tick();
+}

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="mk-arm-light" x1="170" y1="296" x2="364" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="52%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="mk-w1-light" x1="340" y1="184" x2="340" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="mk-w2-light" x1="392" y1="156" x2="392" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+  
+  </defs>
+
+  <g>
+    <g fill="none" stroke="#334155" stroke-opacity="0.14">
+      <circle cx="256" cy="256" r="196" stroke-width="5"/>
+      <circle cx="256" cy="256" r="168" stroke-width="5"/>
+      <circle cx="256" cy="256" r="140" stroke-width="5"/>
+      <circle cx="256" cy="256" r="112" stroke-width="4.5"/>
+    </g>
+    <circle cx="256" cy="256" r="82" fill="#cbd5e1" fill-opacity="0.45"/>
+    <g transform="translate(-12, 0)">
+      <!-- Brazo superior diagonal (azul cobalto -> cian) -->
+      <path d="M 164 228 L 298 108 L 366 108 L 366 144 L 164 310 Z" fill="url(#mk-arm-light)"/>
+      <!-- Pata inferior diagonal -->
+      <path d="M 206 246 L 260 218 L 366 404 L 296 404 Z" fill="#0f172a"/>
+      <!-- Asta vertical izquierda -->
+      <rect x="108" y="108" width="68" height="296" rx="5" fill="#0f172a"/>
+    </g>
+    <g transform="translate(-16, 2)">
+      <ellipse cx="290" cy="182" rx="22" ry="15" transform="rotate(-24 290 182)" fill="#f8fafc"/>
+      <ellipse cx="289" cy="182" rx="11" ry="7" transform="rotate(-24 289 182)" fill="#0d9488"/>
+      <rect x="302" y="112" width="12" height="70" rx="4" fill="#f8fafc"/>
+      <path d="M 309 112 C 331 112 349 122 355 137 C 343 130 328 127 309 129 Z" fill="#f8fafc"/>
+    </g>
+    <!-- Ondas acústicas -->
+    <path d="M 352.0 189.0 A 134.0 134.0 0 0 1 349.6 327.0" fill="none" stroke="url(#mk-w1-light)" stroke-width="23" stroke-linecap="round"/>
+    <path d="M 380.3 158.7 A 174.0 174.0 0 0 1 376.8 358.3" fill="none" stroke="url(#mk-w2-light)" stroke-width="23" stroke-linecap="round"/>
+  </g>
+</svg>
