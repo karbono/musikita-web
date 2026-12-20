@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, nullcontext
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -41,6 +42,17 @@ ESCUCHAS = config.STATE_DIR / "escuchas.db"
 NAVIDROME = config.navidrome_ro_uri()
 YTM_IMPORT = config.YTM_IMPORT_BIN
 YTM_RECOMENDAR = config.YTM_RECOMENDAR_BIN
+
+
+def _cmd_tool(tool, *args):
+    """Ejecuta scripts propios de ./bin/ con el mismo intérprete Python (venv) que web.py."""
+    try:
+        resolved = Path(tool).resolve()
+        if resolved.parent == (config.APP_DIR / "bin").resolve():
+            return [sys.executable, str(resolved), *args]
+    except OSError:
+        pass
+    return [tool, *args]
 YTDLP = config.YTDLP_BIN
 # m4a primero: el opus en webm no lo tragan iOS ni Safari, el AAC lo toca todo el mundo
 FORMATO = "bestaudio[ext=m4a]/bestaudio"
@@ -237,8 +249,8 @@ def trabajador():
         with trabajos_lock:
             trabajo["estado"] = "bajando"
             trabajo["arranque"] = time.time()
-        cmd = [YTM_IMPORT, *trabajo["cmd"]] if trabajo.get("cmd") else \
-            [YTM_IMPORT, trabajo["modo"], trabajo["ref"], *trabajo.get("extra", [])]
+        cmd = _cmd_tool(YTM_IMPORT, *trabajo["cmd"]) if trabajo.get("cmd") else \
+            _cmd_tool(YTM_IMPORT, trabajo["modo"], trabajo["ref"], *trabajo.get("extra", []))
         try:
             entorno = dict(os.environ, PYTHONUNBUFFERED="1")
             if trabajo.get("silencio"):
@@ -768,7 +780,7 @@ def calcular_recomendaciones(user):
         return
     _lanzadas[user] = ahora
     try:
-        subprocess.Popen([YTM_RECOMENDAR, "similares", user],
+        subprocess.Popen(_cmd_tool(YTM_RECOMENDAR, "similares", user),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
     except OSError:
@@ -2655,7 +2667,7 @@ def dejar():
     ref = (datos.get("id") or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", ref):
         return jsonify({"error": "id no valido"}), 400
-    proc = subprocess.run([YTM_IMPORT, "dejar", ref], capture_output=True, text=True, timeout=60)
+    proc = subprocess.run(_cmd_tool(YTM_IMPORT, "dejar", ref), capture_output=True, text=True, timeout=60)
     return jsonify({"ok": proc.returncode == 0})
 
 
@@ -2800,6 +2812,10 @@ _scrobble_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scrobble"
 
 def _registrar_scrobble(song_id, user, auth_params):
     """Anota reproducciones en escuchas.db sin depender de journalctl (Docker / OpenSubsonic)."""
+    raw_user = (user or "").strip().lower()
+    canon_user = porusuario.canon(user)
+    if raw_user in config.IGNORE_USERS or canon_user in config.IGNORE_USERS:
+        return
     artista = titulo = ""
     if config.has_navidrome_db(NAVIDROME):
         try:
@@ -2821,7 +2837,6 @@ def _registrar_scrobble(song_id, user, auth_params):
             return
     if not titulo:
         return
-    canon_user = porusuario.canon(user)
     ts = int(time.time())
     with _scrobble_lock:
         try:

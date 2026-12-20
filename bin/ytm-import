@@ -94,7 +94,7 @@ FORMATO_CALIDAD_M4A = "141/bestaudio[ext=m4a][abr>=190]"
 CALIDAD_UMBRAL_BPS = 195_000        # 251 Opus actual max 179 kbps; 774/141 ~215-260 kbps
 CALIDAD_MEJORA_MIN_BPS = 40_000     # minimo +40 kbps reales para sustituir
 CALIDAD_LOSSLESS = frozenset({".flac", ".alac", ".wav", ".aiff", ".aif", ".wv", ".ape"})
-CALIDAD_LOG = STATE / "ytm-calidad.log"
+CALIDAD_LOG = Path(os.environ.get("YTM_CALIDAD_LOG") or (STATE / "ytm-calidad.log"))
 CALIDAD_BACKUP = RAIZ_MUSICA / ".ytm-backup-calidad"
 CALIDAD_MIN_LIBRE = 5 * 1024 ** 3      # staging/backup
 CALIDAD_MIN_LIBRE_BIB = 1024 ** 3      # espacio minimo libre en la biblioteca

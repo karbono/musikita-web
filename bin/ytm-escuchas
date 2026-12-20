@@ -30,6 +30,7 @@ RE_ARTISTA = re.compile(CAMPO.format("artist"))
 RE_TITULO = re.compile(CAMPO.format("title"))
 RE_USUARIO = re.compile(r"\buser=(\S+)")
 INTERESAN = {"Now Playing": "nowplaying", "Streaming file": "stream"}
+IGNORAR = config.IGNORE_USERS
 
 
 def normalizar(nombre):
@@ -104,6 +105,8 @@ def main():
         ts = int(entrada.get("__REALTIME_TIMESTAMP", "0")) // 1_000_000
         usuario = RE_USUARIO.search(mensaje)
         usuario = usuario.group(1) if usuario else None
+        if usuario and usuario.lower() in IGNORAR:
+            continue
         datos = (usuario, artista.group(1), titulo.group(1))
         if reciente(con, *datos, ts):
             continue

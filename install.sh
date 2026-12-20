@@ -3,6 +3,7 @@
 # Modos:
 #   ./install.sh                  Instalación / reconfiguración interactiva
 #   ./install.sh --update         Actualiza con git pull --ff-only, pip y reinicia el servicio
+#                                 (si usaste otro dir de config, pasa MUSIKITA_CONFIG_DIR=/ruta)
 #   ./install.sh --non-interactive Usa variables MUSIKITA_* del entorno o valores por defecto
 set -euo pipefail
 
@@ -15,7 +16,7 @@ for arg in "$@"; do
     --update) MODE="update" ;;
     --non-interactive) NON_INTERACTIVE=1 ;;
     -h|--help)
-      sed -n '2,7p' "${BASH_SOURCE[0]}"
+      sed -n '2,8p' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *)
@@ -80,6 +81,11 @@ prompt_yn() {
     s|S|si|SI|y|Y|yes|YES) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+sq() {
+  local s="$1"
+  printf "'%s'" "${s//\'/\'\\\'\'}"
 }
 
 # Helpers para leer ficheros musikita.env (p. ej. 0600 root:root) sin ejecutarlos con source.
@@ -166,7 +172,7 @@ KNOWN_ENV_KEYS=(
   MUSIKITA_MUSIC_DIR MUSIKITA_TRASH_DIR MUSIKITA_STAGING_DIR MUSIKITA_CONFIG_DIR
   MUSIKITA_STATE_DIR MUSIKITA_LISTEN MUSIKITA_THREADS MUSIKITA_PUBLIC_HOST
   MUSIKITA_PUBLIC_SCHEME MUSIKITA_TRUSTED_PROXIES MUSIKITA_AUTH_ESTRICTA MUSIKITA_ADMIN_USER
-  MUSIKITA_USER_ALIASES MUSIKITA_NAVIDROME_UNIT TZ
+  MUSIKITA_USER_ALIASES MUSIKITA_IGNORE_USERS MUSIKITA_NAVIDROME_UNIT TZ
 )
 ENV_FROM_PROCESS=" "
 for _k in "${KNOWN_ENV_KEYS[@]}"; do
@@ -200,7 +206,7 @@ load_existing_env() {
         MUSIKITA_MUSIC_DIR|MUSIKITA_TRASH_DIR|MUSIKITA_STAGING_DIR|MUSIKITA_CONFIG_DIR|\
         MUSIKITA_STATE_DIR|MUSIKITA_LISTEN|MUSIKITA_THREADS|MUSIKITA_PUBLIC_HOST|\
         MUSIKITA_PUBLIC_SCHEME|MUSIKITA_TRUSTED_PROXIES|MUSIKITA_AUTH_ESTRICTA|MUSIKITA_ADMIN_USER|\
-        MUSIKITA_USER_ALIASES|MUSIKITA_NAVIDROME_UNIT|TZ)
+        MUSIKITA_USER_ALIASES|MUSIKITA_IGNORE_USERS|MUSIKITA_NAVIDROME_UNIT|TZ)
           if [[ "$ENV_FROM_PROCESS" != *" ${key} "* ]]; then
             val="$(strip_quotes "$val")"
             printf -v "$key" '%s' "$val"
@@ -270,10 +276,28 @@ if [ "$server_choice" = "1" ]; then
   prompt_val NAVIDROME_DB "Ruta a navidrome.db en solo lectura (vacío = modo OpenSubsonic puro)" "${MUSIKITA_NAVIDROME_DB:-$default_db}"
 fi
 
+OLD_MUSIC_ROOT="${MUSIKITA_MUSIC_ROOT:-}"
 prompt_val MUSIC_ROOT "Carpeta raíz de música" "${MUSIKITA_MUSIC_ROOT:-/music}"
-prompt_val MUSIC_DIR "Carpeta de biblioteca indexada por el servidor" "${MUSIKITA_MUSIC_DIR:-$MUSIC_ROOT}"
-TRASH_DIR_VAL="${MUSIKITA_TRASH_DIR:-${MUSIC_ROOT}/.papelera}"
-STAGING_DIR_VAL="${MUSIKITA_STAGING_DIR:-${MUSIC_ROOT}/.ytm-staging}"
+default_music_dir="${MUSIKITA_MUSIC_DIR:-$MUSIC_ROOT}"
+if [ -n "$OLD_MUSIC_ROOT" ] && [ "$MUSIC_ROOT" != "$OLD_MUSIC_ROOT" ] && [ "${MUSIKITA_MUSIC_DIR:-}" = "$OLD_MUSIC_ROOT" ]; then
+  default_music_dir="$MUSIC_ROOT"
+fi
+prompt_val MUSIC_DIR "Carpeta de biblioteca indexada por el servidor" "$default_music_dir"
+if [ -n "$OLD_MUSIC_ROOT" ] && [ "$MUSIC_ROOT" != "$OLD_MUSIC_ROOT" ]; then
+  if [ -z "${MUSIKITA_TRASH_DIR:-}" ] || [ "${MUSIKITA_TRASH_DIR:-}" = "${OLD_MUSIC_ROOT}/.papelera" ]; then
+    TRASH_DIR_VAL="${MUSIC_ROOT}/.papelera"
+  else
+    TRASH_DIR_VAL="$MUSIKITA_TRASH_DIR"
+  fi
+  if [ -z "${MUSIKITA_STAGING_DIR:-}" ] || [ "${MUSIKITA_STAGING_DIR:-}" = "${OLD_MUSIC_ROOT}/.ytm-staging" ]; then
+    STAGING_DIR_VAL="${MUSIC_ROOT}/.ytm-staging"
+  else
+    STAGING_DIR_VAL="$MUSIKITA_STAGING_DIR"
+  fi
+else
+  TRASH_DIR_VAL="${MUSIKITA_TRASH_DIR:-${MUSIC_ROOT}/.papelera}"
+  STAGING_DIR_VAL="${MUSIKITA_STAGING_DIR:-${MUSIC_ROOT}/.ytm-staging}"
+fi
 prompt_val PUBLIC_HOST "Dominio público HTTPS si usas proxy inverso (vacío = acceso HTTP directo)" "${MUSIKITA_PUBLIC_HOST:-}"
 prompt_val TZ_VAL "Zona horaria (ej. Europe/Madrid, UTC)" "${TZ:-UTC}"
 default_listen="0.0.0.0:8088"
@@ -336,6 +360,7 @@ MUSIKITA_TRUSTED_PROXIES=${MUSIKITA_TRUSTED_PROXIES:-127.0.0.1,::1}
 MUSIKITA_AUTH_ESTRICTA=${MUSIKITA_AUTH_ESTRICTA:-1}
 MUSIKITA_ADMIN_USER=${MUSIKITA_ADMIN_USER:-admin}
 MUSIKITA_USER_ALIASES=${MUSIKITA_USER_ALIASES:-}
+MUSIKITA_IGNORE_USERS=${MUSIKITA_IGNORE_USERS:-}
 MUSIKITA_NAVIDROME_UNIT=${MUSIKITA_NAVIDROME_UNIT:-navidrome}
 TZ=${TZ_VAL}
 EOF
@@ -349,9 +374,20 @@ fi
 run_root install -m 600 "$tmp_env" "$ENV_FILE"
 rm -f "$tmp_env"
 
-if prompt_yn "¿Crear enlaces simbólicos de ytm-* en /usr/local/bin?" "s"; then
+if prompt_yn "¿Instalar comandos ytm-* en /usr/local/bin?" "s"; then
+  env_file_sq="$(sq "$ENV_FILE")"
+  install_dir_sq="$(sq "$INSTALL_DIR")"
   for tool in ytm-import ytm-recomendar ytm-escuchas ytm-generos ytm-avisos; do
-    run_root ln -sf "$INSTALL_DIR/bin/$tool" "/usr/local/bin/$tool"
+    tmp_wrap="$(mktemp)"
+    cat >"$tmp_wrap" <<EOF
+#!/bin/sh
+if [ -z "\${MUSIKITA_ENV_FILE+x}" ]; then
+  export MUSIKITA_ENV_FILE=${env_file_sq}
+fi
+exec ${install_dir_sq}/venv/bin/python ${install_dir_sq}/bin/${tool} "\$@"
+EOF
+    run_root install -m 755 "$tmp_wrap" "/usr/local/bin/$tool"
+    rm -f "$tmp_wrap"
   done
 fi
 

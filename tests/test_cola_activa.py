@@ -49,7 +49,8 @@ def test_finalizados_se_acotan_al_terminar_sin_otra_alta(web):
     web['cola'] = Mock()
     web['cola'].get.side_effect = jobs
     proc = Mock(stdout=[], returncode=0)
-    web.update(YTM_IMPORT='simulado', os=Mock(environ={}), subprocess=Mock(Popen=Mock(return_value=proc)),
+    web.update(YTM_IMPORT='simulado', _cmd_tool=lambda tool, *a: [tool, *a],
+               os=Mock(environ={}), subprocess=Mock(Popen=Mock(return_value=proc)),
                leer_informe=lambda _: None)
     with pytest.raises(StopIteration):
         web['trabajador']()

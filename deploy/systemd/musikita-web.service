@@ -5,6 +5,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/musikita
+Environment=PATH=/opt/musikita/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 EnvironmentFile=-/etc/musikita/musikita.env
 ExecStart=/opt/musikita/venv/bin/python /opt/musikita/web.py
 Restart=on-failure

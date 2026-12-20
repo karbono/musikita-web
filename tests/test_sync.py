@@ -482,7 +482,7 @@ class TestUiConnect(unittest.TestCase):
     def test_html_tiene_selector_y_avisos(self):
         for ident in ("btn-devices", "np-devices", "devices-pop", "sync-resume", "sync-autoplay", "p-remote"):
             self.assertIn(f'id="{ident}"', self.html)
-        self.assertIn('src="/static/v39/app.js"', self.html)
+        self.assertIn('src="/static/v40/app.js"', self.html)
 
     def test_js_usa_endpoints_y_polling_de_la_spec(self):
         for ruta in ("/api/sync/latido", "/api/sync/estado", "/api/sync/comando", "/api/sync/transferir"):

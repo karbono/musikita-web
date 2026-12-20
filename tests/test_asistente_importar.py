@@ -299,7 +299,7 @@ class TestUi(unittest.TestCase):
             self.assertIn(token, api, token)
         self.assertIn(".imp-code", css)
         self.assertNotIn("background-clip: text", css)
-        self.assertIn("musiquita-shell-v39", (STATIC / "sw.js").read_text())
+        self.assertIn("musiquita-shell-v40", (STATIC / "sw.js").read_text())
 
     def test_welcome_abre_el_asistente(self):
         app = (STATIC / "app.js").read_text()

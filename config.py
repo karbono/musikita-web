@@ -174,6 +174,7 @@ TRUSTED_PROXIES = _parse_list(env("MUSIKITA_TRUSTED_PROXIES", default="127.0.0.1
 
 ADMIN_USER = env("MUSIKITA_ADMIN_USER", default="admin").strip().lower() or "admin"
 USER_ALIASES = _parse_aliases(env("MUSIKITA_USER_ALIASES", default=""))
+IGNORE_USERS = frozenset(u.lower() for u in _parse_list(env("MUSIKITA_IGNORE_USERS", default="")))
 ADMIN_LIBRARY_PATH = env("MUSIKITA_ADMIN_LIBRARY_PATH", default="").strip()
 ADMIN_MUSIC_FOLDER_ID = env("MUSIKITA_ADMIN_MUSIC_FOLDER_ID", default="").strip()
 AUTH_STRICT = env("MUSIKITA_AUTH_ESTRICTA", default="1").strip() != "0"

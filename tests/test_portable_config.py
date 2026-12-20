@@ -207,3 +207,51 @@ def test_auth_estricta_por_defecto(monkeypatch):
     monkeypatch.setattr(web, "AUTH_ESTRICTA", True)
     client = web.app.test_client()
     assert client.get("/api/resumen").status_code == 401
+
+
+def test_cmd_tool_usa_venv_para_bin_propios():
+    import sys
+    local_bin = str(config.APP_DIR / "bin" / "ytm-import")
+    assert web._cmd_tool(local_bin, "revisar") == [sys.executable, str((config.APP_DIR / "bin" / "ytm-import").resolve()), "revisar"]
+    assert web._cmd_tool("/usr/local/bin/otro", "arg") == ["/usr/local/bin/otro", "arg"]
+
+
+def test_scrobble_ignora_usuarios_configurados(tmp_path, monkeypatch):
+    db = tmp_path / "escuchas.db"
+    monkeypatch.setattr(web, "ESCUCHAS", db)
+    monkeypatch.setattr(web, "NAVIDROME", "")
+    monkeypatch.setattr(config, "IGNORE_USERS", frozenset({"speaker"}))
+    monkeypatch.setattr(web.requests, "get", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not query")))
+
+    auth = {"u": "Speaker", "s": "0" * 32, "t": "1" * 32}
+    web._registrar_scrobble("song1", "Speaker", auth)
+    assert not db.exists()
+
+
+def test_ytm_escuchas_ignora_usuarios(tmp_path, monkeypatch):
+    import importlib.machinery
+    import importlib.util
+
+    path = str(config.APP_DIR / "bin" / "ytm-escuchas")
+    loader = importlib.machinery.SourceFileLoader("ytm_escuchas_test", path)
+    spec = importlib.util.spec_from_loader("ytm_escuchas_test", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+
+    db = tmp_path / "escuchas.db"
+    monkeypatch.setattr(mod, "DB", db)
+    monkeypatch.setattr(mod, "IGNORAR", frozenset({"speaker"}))
+    monkeypatch.setattr(
+        mod,
+        "lineas_journal",
+        lambda cursor: [
+            {"__CURSOR": "c1", "__REALTIME_TIMESTAMP": "1700000000000000", "MESSAGE": 'msg="Now Playing" artist="A" title="T1" user=Speaker'},
+            {"__CURSOR": "c2", "__REALTIME_TIMESTAMP": "1700000001000000", "MESSAGE": 'msg="Now Playing" artist="B" title="T2" user=alice'},
+        ],
+    )
+    mod.main()
+
+    con = sqlite3.connect(db)
+    rows = con.execute("SELECT usuario, artistas, titulo FROM escuchas").fetchall()
+    con.close()
+    assert rows == [("alice", "B", "T2")]
