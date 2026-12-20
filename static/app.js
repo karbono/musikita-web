@@ -1,7 +1,9 @@
+import { bindTools, renderLine, paintWords } from "./karaoke.js";
+import { inspectCollection, newTracks } from "./insights.js";
 import { getAuth, setAuth, clearAuth, restoreAuth, takeLegacyAccount, userKey, sub, ytm, coverUrl, conAuth, apiJson } from "./api.js";
 import * as player from "./player.js";
 import { icon, esc, mountRows, scrollToRow, retry, read, write } from "./widgets.js";
-let atmosphere, THEME_PRESETS, SCENES;
+let atmosphere, THEME_PRESETS, SCENES, SKINS, plainSkin, scheduledSkin;
 const FAMILIAS = [
   { label: "Mix general", value: "" },
   { label: "Rap y trap", value: "Rap y trap" },
@@ -90,7 +92,7 @@ function scrollContainerToEl(container, el) {
 
 function updateActiveLyricLine() {
   const curSec = player.currentSeconds();
-  const curMs = curSec * 1000;
+  const curMs = curSec * 1000 - lyricDelay;
   const dur = player.durationSeconds();
   const npOpen = npView && !npView.classList.contains("hidden");
   if (lyricsDrawer.classList.contains("hidden") && !npOpen) return;
@@ -110,7 +112,10 @@ function updateActiveLyricLine() {
     return;
   }
   const idx = findActiveLyricIndex(activeLyricState.lines, curMs);
-  if (idx === activeLyricState.activeIdx) return;
+  if (idx === activeLyricState.activeIdx) {
+    if (activeLyricState.words) paintWords(containers,curMs);
+    return;
+  }
   activeLyricState.activeIdx = idx;
   for (const container of containers) {
     const rows = container.querySelectorAll("[data-lyric-idx]");
@@ -122,6 +127,7 @@ function updateActiveLyricLine() {
       }
     });
   }
+  if (activeLyricState.words) paintWords(containers,curMs);
 }
 
 audioMainEl?.addEventListener("timeupdate", updateActiveLyricLine);
@@ -138,14 +144,58 @@ const npQueueList = document.getElementById("np-queue-list");
 let lastNpCoverSrc = "";
 let lastNpQueueSig = "";
 
-function paintLyricsHTML(htmlText, isSync = false) {
+// Positive delay shows a line later. Apply the inverse transform when seeking.
+let lyricDelay = 0;
+const delayKey = () => userKey("mk-lyrics:" + encodeURIComponent(activeLyricState.songId));
+function adjustLyrics(step) {
+  lyricDelay = step === 0 ? 0 : Math.max(-10000, Math.min(10000, lyricDelay + step));
+  if (!write(delayKey(), lyricDelay)) toast("El ajuste solo se aplicará durante esta escucha");
+  for (const label of document.querySelectorAll(".lyrics-delay output")) label.textContent = delayLabel();
+  for (const box of [lyricsBody, npLyricsBody]) markLyricUserScroll(box);
+  activeLyricState.activeIdx = -2;
+  updateActiveLyricLine();
+}
+function delayLabel() {
+  const sign = lyricDelay > 0 ? "+" : "";
+  return sign + (lyricDelay / 1000).toFixed(2).replace(".", ",") + " s";
+}
+
+let lyricsRequest = 0;
+const localLyrics = new Map();
+const sourceKey = id => userKey("mk-source:" + encodeURIComponent(id));
+function paintLyricsHTML(htmlText, isSync = false, track = null, source = "auto") {
+  const saved = isSync ? read(delayKey(), 0) : 0;
+  lyricDelay = Number.isInteger(saved) && Math.abs(saved) <= 10000 ? saved : 0;
   for (const box of [lyricsBody, npLyricsBody]) {
     if (!box) continue;
     box.innerHTML = htmlText;
+    if (track) bindTools(box, {
+      source, toast, hasMetadata:Boolean(track.artist && track.title),
+      change(next) {
+        localLyrics.delete(track.id);
+        write(sourceKey(track.id),next);
+        loadLyricsForTrack(track,true,next);
+      },
+      file(lineas) {
+        localLyrics.set(track.id,{ lineas, sincronizada:true, fuente:"LRC" });
+        loadLyricsForTrack(track,true,"local");
+      },
+    });
     if (isSync) {
+      box.insertAdjacentHTML("afterbegin", `<details class="lyrics-delay">
+        <summary>Ajustar sincronía · <output>${delayLabel()}</output></summary>
+        <div>
+          <button class="btn-sm" data-shift="-250">Antes</button>
+          <button class="btn-sm" data-shift="0">Restablecer</button>
+          <button class="btn-sm" data-shift="250">Después</button>
+        </div>
+      </details>`);
+      for (const button of box.querySelectorAll("[data-shift]")) {
+        button.onclick = () => adjustLyrics(Number(button.dataset.shift));
+      }
       box.querySelectorAll("[data-lyric-ms]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          player.seekSeconds(Number(btn.dataset.lyricMs) / 1000);
+          player.seekSeconds(Math.max(0, (Number(btn.dataset.lyricMs) + lyricDelay) / 1000));
         });
       });
     }
@@ -172,37 +222,48 @@ function reintentarAjusteLetra(track, params, intento, gen = ++ajusteLetraGen) {
     if (data?.ajuste === "pendiente") return reintentarAjusteLetra(track, params, intento + 1, gen);
     const lineas = data?.lineas || [];
     if (!data?.sincronizada) return;
-    if (!data.ajuste) lyricsCache.set(track.id, data);
+    if (!params.fuente && !data.ajuste) lyricsCache.set(track.id, data);
     const viejas = activeLyricState.lines;
     if (lineas.length !== viejas.length || lineas.some((l, i) => l.texto !== viejas[i].texto)) {
       // otra versión de la letra: se repinta entera con la definitiva
-      if (!data.ajuste) loadLyricsForTrack(track);
+      if (!data.ajuste) loadLyricsForTrack(track,true);
       return;
     }
     activeLyricState.lines = lineas;
     activeLyricState.activeIdx = -1;
     for (const el of document.querySelectorAll("[data-lyric-idx]")) {
       const l = lineas[Number(el.dataset.lyricIdx)];
-      if (l) el.dataset.lyricMs = String(Number(l.t) || 0);
+      if (l) {
+        el.dataset.lyricMs = String(Number(l.t) || 0);
+        const translation = el.querySelector(".lyric-translation");
+        el.innerHTML = renderLine(l,Number(data.ajuste_ms)||0,esc);
+        if (translation) el.append(translation);
+      }
     }
     updateActiveLyricLine();
   }, espera);
 }
 
-async function loadLyricsForTrack(track) {
+async function loadLyricsForTrack(track, force=false, override=null) {
+  if (!force && track?.id && activeLyricState.songId === track.id) return;
+  const request = ++lyricsRequest;
+  ++ajusteLetraGen;
   if (!track?.id) {
     activeLyricState = { songId: "", lines: [], sync: false, activeIdx: -1 };
     lyricsMeta.textContent = "Sin reproducción";
     paintLyricsHTML(`<div class="empty-state">Reproduce una canción para ver su letra</div>`);
     return;
   }
-  if (activeLyricState.songId === track.id) return;
+
   activeLyricState = { songId: track.id, lines: [], sync: false, activeIdx: -1 };
   lyricsMeta.textContent = `${track.title} — ${track.artist || ""}`;
   paintLyricsHTML(`<div class="empty-state">Buscando letra...</div>`);
 
+  const preference = override || read(sourceKey(track.id),"auto");
+  const source = localLyrics.has(track.id) ? "local" :
+    preference === "navidrome" || (track.artist && track.title && ["ytmusic","lrclib"].includes(preference)) ? preference : "auto";
   try {
-    let data = lyricsCache.get(track.id);
+    let data = localLyrics.get(track.id) || (source === "auto" && lyricsCache.get(track.id));
     if (!data) {
       const params = {
         id: track.id,
@@ -211,39 +272,39 @@ async function loadLyricsForTrack(track) {
         album: track.album || "",
       };
       if (track.duration) params.duracion = Math.round(track.duration);
+      if (source !== "auto") params.fuente = source;
       data = await ytm.letra(params);
-      if (activeLyricState.songId !== track.id) return;
+      if (request !== lyricsRequest) return;
       // con el ajuste de tiempos aún calculándose no se guarda: se vuelve a pedir en unos segundos
       if (data?.ajuste === "pendiente") reintentarAjusteLetra(track, params, 0);
-      else if (!data?.ajuste) lyricsCache.set(track.id, data);   // "error": se pide de nuevo la próxima vez
+      else if (source === "auto" && !data?.ajuste) lyricsCache.set(track.id, data);   // "error": se pide de nuevo la próxima vez
     }
     const lineas = data?.lineas || [];
     if (!lineas.length) {
-      paintLyricsHTML(`<div class="empty-state">Sin letra disponible para este tema</div>`);
+      paintLyricsHTML(`<div class="empty-state">Sin letra disponible para este tema</div>`, false, track, source);
       return;
     }
     const isSync = Boolean(data.sincronizada);
     activeLyricState.lines = lineas;
     activeLyricState.sync = isSync;
+    activeLyricState.words = lineas.some(l=>String(l.texto).includes("<"));
     const fuente = data.fuente ? ` · ${data.fuente}` : "";
     lyricsMeta.textContent = `${track.title}${fuente}${isSync ? "" : " · sin tiempos"}`;
     if (isSync) {
       const htmlLines = `<div class="lyrics-lines">${lineas
         .map(
           (l, i) =>
-            `<button class="lyric-line sync" data-lyric-idx="${i}" data-lyric-ms="${Number(l.t) || 0}">${esc(
-              l.texto || "♪"
-            )}</button>`
+            `<button class="lyric-line sync" data-lyric-idx="${i}" data-lyric-ms="${Number(l.t) || 0}">${renderLine(l,Number(data.ajuste_ms)||0,esc)}</button>`
         )
         .join("")}</div>`;
-      paintLyricsHTML(htmlLines, true);
+      paintLyricsHTML(htmlLines, true, track, source);
       updateActiveLyricLine();
     } else {
-      paintLyricsHTML(`<div class="lyrics-plain">${esc(data.plano || lineas.map((l) => l.texto).join("\n"))}</div>`);
+      paintLyricsHTML(`<div class="lyrics-plain">${esc(data.plano || lineas.map((l) => l.texto).join("\n"))}</div>`, false, track, source);
     }
   } catch {
-    if (activeLyricState.songId === track.id) {
-      paintLyricsHTML(`<div class="empty-state">No se pudo cargar la letra</div>`);
+    if (request === lyricsRequest) {
+      paintLyricsHTML(`<div class="empty-state">No se pudo cargar la letra</div>`,false,track,source);
     }
   }
 }
@@ -504,6 +565,23 @@ function queueRows(root, st, np, scroll) {
   if (scroll) root.querySelector(".playing")?.scrollIntoView({block:"nearest"});
 }
 
+const roomButton = document.getElementById("np-room");
+function roomMode(on) {
+  npView.classList.toggle("room",on);
+  roomButton.setAttribute("aria-pressed",String(on));
+}
+roomButton.onclick = async () => {
+  const on = !npView.classList.contains("room");
+  roomMode(on);
+  try {
+    if (on && document.fullscreenEnabled) await npView.requestFullscreen();
+    else if (!on && document.fullscreenElement === npView) await document.exitFullscreen();
+  } catch { /* El diseño de salón también funciona dentro de la ventana. */ }
+};
+document.addEventListener("fullscreenchange",()=>{
+  if (!document.fullscreenElement) roomMode(false);
+});
+
 function openNowPlaying() {
   if (!npView) return;
   npView.classList.remove("hidden");
@@ -516,6 +594,10 @@ function openNowPlaying() {
 
 function closeNowPlaying() {
   if (!npView) return;
+  if (document.fullscreenElement === npView || npView.contains(document.fullscreenElement)) {
+    document.exitFullscreen().catch(()=>{});
+  }
+  roomMode(false);
   npView.classList.add("hidden");
   document.getElementById("btn-now-playing")?.classList.remove("active");
 }
@@ -1215,6 +1297,59 @@ function updateUserBadgeUI() {
 }
 
 // --- Vista: INICIO ---
+const HOME_BLOCKS = {
+  spotlight:"Continuar escuchando", links:"Accesos rápidos", recent:"Últimas escuchas",
+  followed:"Nuevo de lo que sigues", picks:"Artistas para ti", new:"Añadidos recientemente",
+  genres:"Mezclas por género",
+};
+function homeLayout() {
+  const keys = Object.keys(HOME_BLOCKS);
+  const saved = read(userKey("mk-layout"),null);
+  const valid = list => Array.isArray(list) ? list.filter(id=>keys.includes(id)) : [];
+  return { order:[...new Set([...valid(saved?.order),...keys])], hidden:valid(saved?.hidden) };
+}
+function arrangeHome() {
+  const anchor = mainEl.querySelector("#home-open-import");
+  if (!anchor) return;
+  const {order,hidden} = homeLayout();
+  for (const id of order) {
+    const node = mainEl.querySelector("#home-"+id);
+    if (!node) continue;
+    node.hidden = hidden.includes(id);
+    anchor.before(node);
+  }
+}
+function editHome(root) {
+  const config = homeLayout();
+  function save() {
+    if (!write(userKey("mk-layout"),config)) return toast("No se pudo guardar el inicio");
+    arrangeHome();
+  }
+  function draw() {
+    root.innerHTML = config.order.map((id,i)=>`<div class="row">
+      <label><input type="checkbox" ${config.hidden.includes(id)?"":"checked"}> ${HOME_BLOCKS[id]}</label>
+      <button class="btn-icon" aria-label="Subir ${HOME_BLOCKS[id]}" ${i===0?"disabled":""}>↑</button>
+      <button class="btn-icon" aria-label="Bajar ${HOME_BLOCKS[id]}" ${i===config.order.length-1?"disabled":""}>↓</button>
+    </div>`).join("");
+    [...root.children].forEach((row,i)=>{
+      const id=config.order[i];
+      row.querySelector("input").onchange=e=>{
+        config.hidden=config.hidden.filter(key=>key!==id);
+        if (!e.target.checked) config.hidden.push(id);
+        save();
+      };
+      row.querySelectorAll("button").forEach((button,j)=>button.onclick=()=>{
+        const next=i+(j ? 1 : -1);
+        [config.order[i],config.order[next]]=[config.order[next],id];
+        save();
+        draw();
+        root.children[next].querySelector("input").focus();
+      });
+    });
+  }
+  draw();
+}
+
 function renderHome() {
   const { signal } = routeController;
   mainEl.innerHTML = `
@@ -1223,7 +1358,7 @@ function renderHome() {
       <button class="btn-sm" data-to="stats">${icon("chart",16)} Mis cifras</button>
     </header>
     <section class="home-hero spotlight" id="home-spotlight"></section>
-    <section class="home-links">
+    <section id="home-links" class="home-links">
       ${[["session","spark","Sesión a medida"],["favorites","like","Favoritos"],["rediscover","radio","Redescubrir"],["party","party","Modo fiesta"],["history","clock","Historial de colas"]].map(([to,i,name]) =>
         `<button data-to="${to}" title="${name}">${icon(i)}<span class="full">${name}</span><span class="short">${{session:"A medida",favorites:"Favoritos",rediscover:"Recuerdos",party:"Fiesta",history:"Historial"}[to]}</span></button>`).join("")}
     </section>
@@ -1235,11 +1370,12 @@ function renderHome() {
     </section>
     <div id="home-followed"></div><div id="home-picks"></div>
     <div id="home-new"><div role="status" class="empty-state">Cargando música…</div></div>
-    <section class="section">
+    <section id="home-genres" class="section">
       <div class="section-head"><h2>Mezclas por género</h2></div>
       <div class="chips" id="mixup-chips">${FAMILIAS.map(f=>`<button class="chip" data-mix="${esc(f.value)}">${esc(f.label)}</button>`).join("")}</div>
     </section>
     <button class="btn-sm" id="home-open-import">${icon("down",15)} Importar música</button>`;
+  arrangeHome();
   const hero = document.getElementById("home-spotlight");
   const recent = document.getElementById("home-recent");
   const newest = document.getElementById("home-new");
@@ -2153,8 +2289,24 @@ function collectionHeader(record, tracks, playlist) {
   document.getElementById("collection-more").onclick = () => {
     modalBody.innerHTML = `<div class="row between"><h3 class="truncate">${esc(name)}</h3>
       <button class="btn-icon" aria-label="Cerrar">${icon("close")}</button></div>
+      ${tracks.length ? '<details class="collection-check"><summary>Revisar pistas y formatos</summary><div></div></details>' : ""}
       <button class="side-action danger" id="${prefix}-delete">${icon("delete")} ${playlist?"Eliminar playlist":"Borrar de la biblioteca"}</button>`;
     modalBody.querySelector("button").onclick = () => modalDialog.close();
+    const report = modalBody.querySelector(".collection-check");
+    if (report) report.ontoggle = () => {
+      if (!report.open) return;
+      const { formats, repeats, low, gaps } = inspectCollection(tracks,playlist);
+      const section = (title, items) => items.length ? `
+        <h4>${title} (${items.length})</h4>
+        ${items.slice(0,20).map(value=>`<div class="truncate">${esc(value)}</div>`).join("")}
+        ${items.length > 20 ? "<small>Se muestran los primeros 20.</small>" : ""}` : "";
+      report.querySelector("div").innerHTML = `
+        <p>${formats.map(([ext,n])=>esc(ext)+" × "+n).join(" · ")}</p>
+        ${section("Pistas repetidas",repeats)}
+        ${section("Saltos de numeración",gaps)}
+        ${section("Menos de 128 kbps",low)}
+        <p class="muted small">Según las etiquetas. El formato y el bitrate no demuestran la calidad del audio.</p>`;
+    };
     button("delete").onclick = () => playlist ? confirmDeletePlaylist(record.id,name) : confirmModal({
       title:"Borrar álbum",text:`¿Borrar «${name}» de la biblioteca? Se moverá a la papelera.`,
       action:async()=>{
@@ -2866,6 +3018,9 @@ function openImportModal() {
         <input type="checkbox" id="imp-silent">
       </label>
       <button class="btn-primary imp-btn" id="imp-go">Importar enlace</button>
+      <button class="btn-sm imp-btn" id="link-list">Vincular sin descargar</button>
+      <p class="muted small">Al abrir esta sección se revisa una lista pendiente cada vez, a partir de las 24 horas. Las novedades se guardan en este navegador. Pulsa una canción para buscarla.</p>
+      <div id="linked-lists"></div>
     </section>
     <section class="imp-step">
       <div class="imp-step-title"><span class="imp-num">2</span> Spotify completo</div>
@@ -2898,9 +3053,96 @@ function openImportModal() {
   setupYtConnect();
 }
 
+function setupLinkedLists(url) {
+  const root = document.getElementById("linked-lists");
+  const add = document.getElementById("link-list");
+  const key = userKey("mk-linked");
+  const entries = () => {
+    const data = read(key, []);
+    return Array.isArray(data) ? data.filter(v=>v && typeof v.url === "string" && Array.isArray(v.temas)).slice(0,8) : [];
+  };
+  let busy = false;
+  function save(list) {
+    if (!write(key,list)) throw new Error("No hay espacio en este navegador para guardar la lista");
+    paint();
+  }
+  async function check(link, initial=false) {
+    if (busy) return;
+    busy = add.disabled = true;
+    root.setAttribute("aria-busy","true");
+    try {
+      const result = await apiJson("/api/web/vinculo", {method:"POST",body:JSON.stringify({url:link})});
+      if (!root.isConnected) return;
+      const all = entries();
+      const old = all.find(item=>item.url===result.url);
+      if (!initial && !old) return;
+      if (!old && all.length>=8) throw new Error("Puedes vincular hasta ocho listas en este navegador");
+      const added = old ? newTracks(old.temas,result.temas) : [];
+      const pending = newTracks([],added.concat(old?.pending || [])).slice(0,500);
+      save([{...result,pending,checked:Date.now()},...all.filter(item=>item.url!==result.url)]);
+      if (initial) toast(old ? "Lista actualizada" : "Lista vinculada en este navegador");
+    } catch (error) {
+      if (!initial && root.isConnected) {
+        write(key,entries().map(v=>v.url===link ? {...v,attempted:Date.now()} : v));
+      }
+      if (root.isConnected) toast(error.message || "No se pudo consultar la lista");
+    } finally {
+      busy = add.disabled = false;
+      root.removeAttribute("aria-busy");
+    }
+  }
+  function paint() {
+    const list = entries();
+    root.replaceChildren();
+    for (const item of list) {
+      const details = document.createElement("details");
+      const pending = Array.isArray(item.pending) ? item.pending : [];
+      details.innerHTML = `<summary>${esc(item.titulo)} · ${pending.length} ${pending.length===1?"novedad":"novedades"}</summary>
+        <p class="muted small">${item.temas.length} temas · ${esc(new Date(item.checked).toLocaleDateString("es-ES"))} ${esc(item.aviso)}</p>
+        <div class="row"><button class="btn-sm">Actualizar</button>
+        <button class="btn-sm">Desvincular</button></div>
+        <div class="linked-songs"></div>`;
+      const [refresh, unlink] = details.querySelectorAll("button");
+      refresh.onclick = ()=>check(item.url);
+      unlink.onclick = ()=>{
+        if (busy) return;
+        try { save(entries().filter(v=>v.url!==item.url)); }
+        catch (error) { toast(error.message); }
+      };
+      const songs = details.querySelector(".linked-songs");
+      if (pending.length) {
+        const clear = document.createElement("button");
+        clear.className="link-btn";
+        clear.textContent="Marcar novedades como leídas";
+        clear.onclick=()=>{
+          if (busy) return;
+          try { save(entries().map(v=>v.url===item.url ? {...v,pending:[]} : v)); }
+          catch (error) { toast(error.message); }
+        };
+        songs.append(clear);
+      }
+      for (const song of pending.length ? pending : item.temas) {
+        const button=document.createElement("button");
+        button.className="side-action";
+        button.textContent=song.titulo+" · "+song.artista;
+        button.onclick=()=>{ modalDialog.close(); ui.search(song.titulo+" "+song.artista); };
+        songs.append(button);
+      }
+      root.append(details);
+    }
+  }
+  add.onclick=()=>url.value.trim() ? check(url.value.trim(),true) : toast("Pega un enlace de playlist");
+  paint();
+  // Una consulta como máximo por apertura, empezando por la lista más antigua.
+  const last = v=>v.attempted || v.checked;
+  const due = entries().sort((a,b)=>last(a)-last(b)).find(v=>Date.now()-last(v)>86400000);
+  if (due) check(due.url);
+}
+
 function setupImportSection() {
   const box = document.getElementById("imp-status");
   const url = document.getElementById("imp-url");
+  setupLinkedLists(url);
   const file = document.getElementById("imp-file");
   const name = document.getElementById("imp-name");
   const silent = document.getElementById("imp-silent");
@@ -3125,6 +3367,38 @@ function openSettingsModal(opts = {}) {
       </div>
       <div class="set-scroll">
         <section ${panel("apariencia")}>
+          <div class="skin-picker">
+            <h3 id="skin-label">Estilo <button class="link-btn" id="skin-undo" hidden>Deshacer</button></h3>
+            <div class="skin-grid" role="group" aria-labelledby="skin-label">
+              ${Object.entries(SKINS).map(([id,name]) => `
+                <button data-look="${id}" type="button">
+                  <span class="skin-preview" data-skin="${id}" aria-hidden="true"><i></i><b></b></span>
+                  ${name}
+                </button>`).join("")}
+            </div>
+          </div>
+          <details class="skin-custom">
+            <summary>Programar y guardar estilos</summary>
+            <div class="skin-fields">
+              <label>Estilo alternativo<select id="skin-night" class="input">
+                <option value="">Desactivado</option>
+                ${Object.entries(SKINS).map(([id,name])=>`<option value="${id}">${name}</option>`).join("")}
+              </select></label>
+              ${[["start","Desde"],["end","Hasta"]].map(([key,title])=>`<label>${title}<select class="input" id="skin-${key}">
+                ${Array.from({length:24},(_,i)=>`<option value="${i}">${String(i).padStart(2,"0")}:00</option>`).join("")}
+              </select></label>`).join("")}
+            </div>
+            <p class="muted small" id="skin-status"></p>
+            <div class="skin-fields">
+              <input class="input" id="skin-name" maxlength="32" aria-label="Nombre del estilo" placeholder="Mi combinación">
+              <button class="btn-sm" id="skin-save">Guardar combinación</button>
+            </div>
+            <div id="skin-favorites"></div>
+          </details>
+          <details class="skin-custom">
+            <summary>Organizar Inicio</summary>
+            <div id="home-order"></div>
+          </details>
           <div class="set-palette">
             <h3 id="set-color-label">Color <span id="set-color-name"></span></h3>
             <div class="theme-swatches" id="set-presets" role="group" aria-labelledby="set-color-label">
@@ -3210,7 +3484,17 @@ function openSettingsModal(opts = {}) {
       tabButtons[j].focus();
     };
   });
-  const campos = [["preset","preset"],["scene","scene"],["bgmode","bgMode"]];
+  const appearanceKey = userKey("mk-styles");
+  const collect = ({skin,night,start,end,preset,scene,bgMode,audioReactive}) =>
+    ({skin,night,start,end,preset,scene,bgMode,audioReactive});
+  editHome(get("home-order"));
+  const initialSkin = collect(app);
+  const saved = read(appearanceKey,[]);
+  let favorites = Array.isArray(saved) ? saved.filter(f=>f && typeof f.name==="string" &&
+    Object.keys(SKINS).includes(f.skin) && (!f.night || Object.keys(SKINS).includes(f.night)) &&
+    SCENES.some(s=>s.id===f.scene) && THEME_PRESETS.some(s=>s.id===f.preset) &&
+    ["interactive","soft","off"].includes(f.bgMode) && [f.start,f.end].every(v=>Number.isInteger(v)&&v>=0&&v<24)).slice(0,8) : [];
+  const campos = [["look","skin"],["preset","preset"],["scene","scene"],["bgmode","bgMode"]];
   const pintar = () => {
     for (const [field,key] of campos) {
       for (const b of modalBody.querySelectorAll(`[data-${field}]`)) {
@@ -3219,8 +3503,12 @@ function openSettingsModal(opts = {}) {
         b.setAttribute("aria-pressed", String(on));
       }
     }
+    get("skin-undo").hidden = JSON.stringify(collect(app)) === JSON.stringify(initialSkin);
+    for (const key of ["night","start","end"]) get("skin-"+key).value = String(app[key]);
+    get("skin-status").textContent = "Ahora se usa " + SKINS[scheduledSkin(app)] + ". Horario local del dispositivo.";
+    get("set-audioreact").checked = app.audioReactive;
     get("set-color-name").textContent = THEME_PRESETS.find(p => p.id === app.preset)?.label || "";
-    get("set-scene-hint").textContent = app.eco ? "Fondo en pausa por bajo consumo." :
+    get("set-scene-hint").textContent = plainSkin(scheduledSkin(app)) ? "Este estilo usa un fondo liso. Tu elección se conserva." : app.eco ? "Fondo en pausa por bajo consumo." :
       app.bgMode === "off" ? "Activa el movimiento para ver el fondo." : escenas[app.scene][1];
     const hint = (id, text) => {
       const el = get(id).closest("label").querySelector(".set-row-desc");
@@ -3228,7 +3516,7 @@ function openSettingsModal(opts = {}) {
       el.textContent = text || el.dataset.original;
     };
     hint("set-prefetch", app.eco && "En pausa mientras esté activo el bajo consumo.");
-    hint("set-audioreact", app.eco || app.bgMode !== "interactive" ? "Funciona en modo interactivo sin bajo consumo." : "");
+    hint("set-audioreact", plainSkin(scheduledSkin(app)) ? "Este estilo desactiva la reacción al sonido." : app.eco || app.bgMode !== "interactive" ? "Funciona en modo interactivo sin bajo consumo." : "");
   };
   const aplicar = patch => {
     Object.assign(app, atmosphere.setAppearance(patch));
@@ -3237,6 +3525,35 @@ function openSettingsModal(opts = {}) {
   for (const [field,key] of campos) {
     modalBody.querySelectorAll(`[data-${field}]`).forEach(b => b.onclick = () => aplicar({ [key]: b.dataset[field] }));
   }
+  get("skin-undo").onclick = () => aplicar(initialSkin);
+  for (const key of ["night","start","end"]) get("skin-"+key).onchange = e => {
+    const next = {...app,[key]:key==="night" ? e.target.value : Number(e.target.value)};
+    if (next.start===next.end) { toast("Elige dos horas distintas"); pintar(); return; }
+    aplicar(collect(next));
+  };
+  function showFavorites() {
+    const root = get("skin-favorites");
+    root.innerHTML = favorites.map(f=>`<div class="row"><button class="btn-sm truncate">${esc(f.name)}</button>
+      <button class="btn-icon" aria-label="Quitar ${esc(f.name)}">×</button></div>`).join("");
+    [...root.children].forEach((row,i)=>{
+      row.firstElementChild.onclick = ()=>aplicar(collect(favorites[i]));
+      row.lastElementChild.onclick = ()=>saveStyles(favorites.filter((_,index)=>index!==i));
+    });
+  }
+  function saveStyles(list) {
+    if (!write(appearanceKey,list)) return toast("No se pudo guardar en este navegador");
+    favorites = list;
+    showFavorites();
+    get("skin-name").value = "";
+  }
+  get("skin-save").onclick = ()=>{
+    const name = get("skin-name").value.trim();
+    if (!name) return toast("Ponle nombre a la combinación");
+    if (favorites.length >= 8) return toast("Ya tienes ocho combinaciones");
+    if (favorites.some(f=>f.name===name)) return toast("Ese nombre ya está en uso");
+    saveStyles([...favorites,{name,...collect(app)}]);
+  };
+  showFavorites();
   pintar();
   verPestana(opts.scrollTo === "import" ? "reproduccion" : opts.tab || "apariencia");
   modalDialog.showModal();
@@ -3361,7 +3678,7 @@ async function boot() {
   const [effects, { initListening }] = await Promise.all([import("./atmosphere.js"), import("./listening.js")]);
   if (booted) return;
   booted = true;
-  ({ atmosphere, THEME_PRESETS, SCENES } = effects);
+  ({ atmosphere, THEME_PRESETS, SCENES, SKINS, plainSkin, scheduledSkin } = effects);
   const { setApiAuth } = effects;
   setApiAuth(conAuth);
   atmosphere.init(document.getElementById("ambient-bg"), audioMainEl);

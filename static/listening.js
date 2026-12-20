@@ -58,6 +58,65 @@ async function importPreviousQueue() {
   if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
 }
 
+function saveHistoryEntry(ui, entry, trigger) {
+  const {box,modal} = ui;
+  const ids = entry.tracks.map(track=>track.id);
+  if (ids.some(id=>!id)) return ui.toast("Hay canciones sin identificador en esta cola");
+  box.innerHTML = `<form class="stack">
+    <h3>Guardar lista</h3>
+    <label>Nombre de la playlist
+      <input class="input" required maxlength="120" autocomplete="off">
+    </label>
+    <p class="muted small">${ids.length} temas en el orden de esta cola. La reproducción actual continuará.</p>
+    <div role="alert" class="error-text"></div>
+    <div class="row end gap-sm wrap">
+      <button type="button" class="btn-sm">Cancelar</button>
+      <button type="submit" class="btn-primary">Guardar lista</button>
+    </div>
+  </form>`;
+  const form = box.querySelector("form");
+  const input = form.querySelector("input");
+  input.value = (entry.tracks[entry.index]?.title || "Cola").slice(0,120);
+  const cancel = form.querySelector("[type=button]");
+  const submit = form.querySelector("[type=submit]");
+  const error = form.querySelector("[role=alert]");
+  cancel.onclick = ()=>modal.close();
+  form.onsubmit = async event=>{
+    event.preventDefault();
+    if (trigger.disabled || submit.hidden) return;
+    const name = input.value.trim();
+    if (!name) {
+      error.textContent = "Escribe un nombre para la playlist";
+      return input.focus();
+    }
+    error.textContent = "";
+    trigger.disabled = input.disabled = cancel.disabled = submit.disabled = true;
+    try {
+      await apiJson("/api/web/playlist/guardar", {method:"POST",body:JSON.stringify({name,ids})});
+      if (form.isConnected && modal.open) modal.close();
+      ui.toast("Playlist guardada: " + name);
+      ui.refreshPlaylists();
+    } catch (err) {
+      error.textContent = err.message || "No se pudo guardar la playlist";
+      if (!modal.open || !form.isConnected) ui.toast(error.textContent);
+      else if (err.message?.includes("Comprueba tus playlists")) {
+        const check = document.createElement("button");
+        check.type = "button";
+        check.className = "btn-sm";
+        check.textContent = "He comprobado que no se guardó";
+        submit.hidden = true;
+        check.onclick = ()=>{ submit.hidden=false; check.remove(); };
+        error.append(document.createElement("br"),check);
+        ui.refreshPlaylists();
+      }
+    } finally {
+      trigger.disabled = input.disabled = cancel.disabled = submit.disabled = false;
+    }
+  };
+  modal.showModal();
+  input.select();
+}
+
 export async function historyView(ui) {
   ui.main.innerHTML = `<div class="section intro">
     <button class="hero-back" data-back>${icon("back",15)} Volver</button><h1>Historial de colas</h1>
@@ -82,9 +141,14 @@ export async function historyView(ui) {
         <img width="58" height="58" loading="lazy" src="${esc(coverUrl(song.coverArt,120))}" alt="">
         <div><small class="muted">${new Date(entry.time).toLocaleString("es-ES",{dateStyle:"short",timeStyle:"short"})}</small>
           <h3 class="truncate">${esc(song.title)}</h3><span class="muted small">${entry.tracks.length} temas · ${player.formatTime(entry.seconds)}</span></div>
-        <button class="btn-primary">${icon("play",14)} Retomar</button>
+        <div class="history-actions">
+          <button class="btn-sm" data-save>${icon("playlist",16)} Guardar lista</button>
+          <button class="btn-primary" data-resume>${icon("play",14)} Retomar</button>
+        </div>
         </div><details><summary>Ver canciones</summary><div class="list"></div></details>`;
-      row.querySelector("button").onclick = async () => {
+      const save = row.querySelector("[data-save]");
+      save.onclick = () => saveHistoryEntry(ui,entry,save);
+      row.querySelector("[data-resume]").onclick = async () => {
         if (player.state.remote) return ui.toast("Vuelve a este dispositivo para retomar la cola");
         const result = await player.adoptQueue(entry.tracks,entry.index,{posicion:entry.seconds});
         ui.toast(result === "ok" ? "Cola recuperada" : "Cola cargada. Pulsa reproducir");

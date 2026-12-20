@@ -1,7 +1,7 @@
-const CACHE_NAME = "musiquita-shell-v40";
+const CACHE_NAME = "musiquita-shell-v41";
 const core = ["/", "/static/icon.svg", "/static/icon-192.png", "/manifest.webmanifest",
-  ...["app.js", "api.js", "player.js", "style.css", "view.css", "widgets.js"]
-    .map(name => "/static/v40/" + name)];
+  ...["app.js", "api.js", "player.js", "style.css", "view.css", "widgets.js", "insights.js", "karaoke.js"]
+    .map(name => "/static/v41/" + name)];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(core)).then(() => self.skipWaiting()));
@@ -21,7 +21,7 @@ self.addEventListener("fetch", e => {
     e.respondWith(fetch(request).catch(async () => (await caches.open(CACHE_NAME)).match("/")));
     return;
   }
-  if (!core.includes(u.pathname) && !/^\/static\/v40\/[a-z0-9-]+\.(js|css)$/.test(u.pathname)) return;
+  if (!core.includes(u.pathname) && !/^\/static\/v41\/[a-z0-9-]+\.(js|css)$/.test(u.pathname)) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(request);

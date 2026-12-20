@@ -1,3 +1,4 @@
+import { recapPages } from "./insights.js";
 import { apiJson, userKey } from "./api.js";
 import * as player from "./player.js";
 import { filterFields } from "./library.js";
@@ -146,7 +147,27 @@ function stats(ui, signal) {
   const { main } = ui;
   main.innerHTML = header("Tu música en cifras", "Tus escuchas registradas en Navidrome.") +
     `<div class="lib-tabs" id="stats-period">${[["7","Semana"],["30","30 días"],["365","Un año"]].map(([d,label]) =>
-      `<button class="chip" data-days="${d}">${label}</button>`).join("")}</div><div id="stats-view"></div>`;
+      `<button class="chip" data-days="${d}">${label}</button>`).join("")}</div><details class="collection-check"><summary>Estado de mi biblioteca</summary><div id="health-result"></div></details><div id="stats-view"></div>`;
+  const report = main.querySelector("#health-result");
+  report.parentElement.ontoggle = async () => {
+    if (!report.parentElement.open || report.dataset.busy) return;
+    report.dataset.busy="1";
+    report.textContent = "Consultando el índice…";
+    try {
+      const data = await apiJson("/api/web/salud",{signal});
+      if (signal.aborted) return;
+      report.innerHTML = `<div class="stats-strip">${[[data.total,"Pistas"],[data.lossless,"Formato sin pérdida"],
+        [data.low,"Con pérdida por debajo de 128 kbps"],[data.incomplete,"Datos incompletos"]].map(([n,label])=>
+        `<div class="stat-card"><strong class="stat-val">${Number(n)}</strong><span class="stat-lbl">${label}</span></div>`).join("")}</div>
+        <p class="muted small">Estimación por etiquetas. No se analiza el audio ni se modifican archivos.</p>
+        ${data.duplicates.length ? "<h3>Posibles duplicados</h3><p class='small muted'>Hasta 20 coincidencias por artista, título y duración.</p>" : ""}
+        ${data.duplicates.map(([artist,title,count])=>`<button class="side-action">${esc(title)} · ${esc(artist)} × ${Number(count)}</button>`).join("")}`;
+      report.querySelectorAll("button").forEach((b,i)=>b.onclick=()=>ui.goLibrary("songs",{},data.duplicates[i][1]));
+    } catch (error) {
+      delete report.dataset.busy;
+      if (!signal.aborted) report.textContent=error.message || "No se pudo consultar la biblioteca.";
+    }
+  };
   const root = main.querySelector("#stats-view");
   let generation = 0;
   async function load(days) {
@@ -163,6 +184,7 @@ function stats(ui, signal) {
       const peak = Math.max(1,...data.months.map(m=>m[1]));
       const month = m => new Date(m+"-15").toLocaleString("es-ES",{month:"short",year:"2-digit"});
       root.innerHTML = `
+        <button id="open-recap" class="btn-sm section">Ver resumen en tarjetas</button>
         <div class="stats-strip">${[[data.plays,"Reproducciones"],[data.minutes,"Minutos estimados"],[data.distinct,"Artistas"]].map(([n,l]) =>
           `<div class="stat-card"><strong class="stat-val">${Number(n).toLocaleString("es-ES")}</strong><span class="stat-lbl">${l}</span></div>`).join("")}</div>
         <p class="muted small section">Estimación según la duración de ${Number(data.matched)} de las ${Number(data.plays)} reproducciones. No se registran los segundos escuchados.</p>
@@ -173,6 +195,7 @@ function stats(ui, signal) {
             ${data.months.map(([m,n])=>`<div><b>${Number(n)}</b><i style="height:${n*75/peak}%"></i><span>${esc(month(m))}</span></div>`).join("")}
           </div></section>
         </div>`;
+      root.querySelector("#open-recap").onclick = () => openRecap(ui,data,days);
       root.querySelectorAll("[data-who]").forEach(b=>b.onclick=()=>ui.search(b.dataset.who));
       root.querySelectorAll("[data-what]").forEach((b,i)=>b.onclick=()=>ui.search(data.tracks[i][1]+" "+data.tracks[i][0]));
       root.querySelectorAll("[data-style]").forEach((b,i)=>b.onclick=()=>ui.goLibrary("songs",{genre:data.genres[i][0]}));
@@ -211,4 +234,76 @@ export async function explore(ui, route, arg, signal) {
   }
   if (signal.aborted) return;
   drawSelection(ui,main.querySelector("#selection"),data.items);
+}
+
+function openRecap({ modal, box, genreName, toast }, data, days) {
+  const pages = recapPages(data, genreName);
+  const period = "Últimos " + days + " días";
+  box.innerHTML = `<div class="row between"><h3>Mi resumen</h3>
+    <button class="btn-icon" aria-label="Cerrar">${icon("close")}</button></div>
+    <canvas class="recap" width="900" height="1200" role="img"></canvas>
+    <div class="recap-nav">
+      <button class="btn-sm" id="recap-back" aria-label="Anterior">←</button>
+      <span aria-live="polite"></span>
+      <button class="btn-sm" id="recap-next" aria-label="Siguiente">→</button>
+    </div>
+    <button class="btn-primary" id="recap-save">Guardar tarjeta</button>`;
+  box.querySelector("button").onclick = () => modal.close();
+  const canvas = box.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const back = box.querySelector("#recap-back"), next = box.querySelector("#recap-next");
+  let page = 0;
+  function show(index) {
+    page = index;
+    const [heading, rows] = pages[index];
+    const tone = [267,203,342,165][index];
+    const background = ctx.createLinearGradient(0,0,900,1200);
+    background.addColorStop(0,`hsl(${tone},65%,29%)`);
+    background.addColorStop(1,"#070b17");
+    ctx.fillStyle = background;
+    ctx.fillRect(0,0,900,1200);
+    ctx.strokeStyle = `hsla(${tone},90%,80%,0.22)`;
+    ctx.lineWidth = 3;
+    for (let r=50; r<440; r+=14) {
+      ctx.beginPath(); ctx.arc(824,80,r,0,Math.PI*2); ctx.stroke();
+    }
+    function line(text,y,size,weight=600,color="#fff") {
+      ctx.font = weight+" "+size+"px system-ui, sans-serif";
+      ctx.fillStyle = color;
+      const chars = Array.from(String(text)).slice(0,100);
+      let shortened = chars.length < Array.from(String(text)).length;
+      while (chars.length && ctx.measureText(chars.join("")+"…").width>760) {
+        chars.pop(); shortened = true;
+      }
+      ctx.fillText(chars.join("")+(shortened?"…":""),64,y);
+    }
+    line(period,100,36);
+    line(heading,258,84,800);
+    rows.forEach(([name,n],i)=>{
+      const top = 427 + i * 207;
+      line(index ? "0"+(i+1)+"   /   "+n+" reproducciones" : n,top,33,500,"#ddd9f7");
+      line(name,top+83,62,750);
+    });
+    line("MusiKita",1120,40,800);
+    const description = [period,heading,...rows.map(row=>row.join(" "))].join(". ");
+    canvas.setAttribute("aria-label",description);
+    box.querySelector(".recap-nav span").textContent = (index+1)+" / "+pages.length;
+    back.disabled = index === 0;
+    next.disabled = index === pages.length-1;
+  }
+  back.onclick = () => show(page-1);
+  next.onclick = () => show(page+1);
+  box.querySelector("#recap-save").onclick = () => {
+    const index = page;
+    canvas.toBlob(blob=>{
+      if (!blob) return toast("No se pudo guardar la tarjeta");
+      const link = document.createElement("a");
+      link.download = "musikita-"+days+"d-"+(index+1)+".png";
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    });
+  };
+  show(0);
+  modal.showModal();
 }

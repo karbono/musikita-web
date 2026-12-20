@@ -464,6 +464,23 @@ def statistics(db, user, songs, genres):
                 months=sorted(months.items()), distinct=len(artists))
 
 
+def health(nav, sql, params):
+    # La consulta base ya excluye pistas ausentes y bibliotecas de otras cuentas.
+    totals = nav.execute("""
+        SELECT count(*), count(*) FILTER (WHERE quality='lossless'),
+               count(*) FILTER (WHERE bitrate>0 AND bitrate<128 AND quality='compressed'),
+               count(*) FILTER (WHERE trim(title)='' OR trim(artist)='' OR coalesce(trim(album),'')='')
+        FROM (""" + sql + ")", params).fetchone()
+    duplicates = nav.execute("""
+        SELECT min(artist), min(title), count(*)
+        FROM (""" + sql + """)
+        WHERE trim(artist)<>'' AND trim(title)<>'' AND duration>0
+        GROUP BY mk_fold(trim(artist)), mk_fold(trim(title)), round(duration)
+        HAVING count(*)>1 ORDER BY count(*) DESC, min(title) LIMIT 20""", params)
+    return dict(total=totals[0], lossless=totals[1], low=totals[2], incomplete=totals[3],
+                duplicates=list(duplicates))
+
+
 def _empty_stats():
     return dict(plays=0, matched=0, minutes=0, artists=[], genres=[], tracks=[], months=[], distinct=0)
 
@@ -471,7 +488,7 @@ def _empty_stats():
 def register(app, nav_db, listens, scope, likes, subsonic_url=None):
     @app.get("/api/web/<resource>")
     def library_browser(resource):
-        if resource not in {"catalogo", "sesion", "estadisticas"}:
+        if resource not in {"catalogo", "sesion", "estadisticas", "salud"}:
             abort(404)
         user = porusuario.canon(g.web_auth["u"])
         try:
@@ -484,6 +501,8 @@ def register(app, nav_db, listens, scope, likes, subsonic_url=None):
                 pass
             db_uri = nav_db()
             if not config.has_navidrome_db(db_uri):
+                if resource == "salud":
+                    return jsonify(error="Sin acceso al índice local. Revisa cada álbum o playlist en Más opciones."), 503
                 if resource == "estadisticas":
                     try:
                         with closing(listens()) as db:
@@ -506,6 +525,8 @@ def register(app, nav_db, listens, scope, likes, subsonic_url=None):
 
             with closing(sqlite3.connect(db_uri, uri=True, timeout=3)) as nav:
                 sql, params = source(nav, user, scope, genres)
+                if resource == "salud":
+                    return jsonify(health(nav, sql, params))
                 if resource == "catalogo":
                     return jsonify(collection(nav, sql, params))
                 if resource == "sesion":

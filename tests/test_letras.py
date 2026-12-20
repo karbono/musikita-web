@@ -643,3 +643,15 @@ def test_candidato_caido_y_otro_que_no_alinea_es_error_temporal(monkeypatch):
     monkeypatch.setattr(videoclip, "alinear", lambda a, b: {"estado": "no_coincide"})
     with pytest.raises(RuntimeError):
         letras.calcular_ajuste("OOOOOOOOOOO", "/x.opus", "A", "T")
+
+
+def test_fuente_manual_sin_cache_compartida(monkeypatch):
+    for source in ("otra", "lrclib", "ytmusic"):
+        assert letras.validar({"id":"uno", "fuente":source})[1]
+    params, error = letras.validar({"id":"uno", "fuente":"navidrome"})
+    assert not error
+    monkeypatch.setattr(letras, "_buscar", lambda *_: pytest.fail("no usar caché automática"))
+    monkeypatch.setattr(letras, "vid_por_id", lambda _: "")
+    monkeypatch.setattr(letras, "de_navidrome_http", lambda i,a,t,auth: {"fuente":"navidrome"} if auth else None)
+    assert letras.buscar(params, {"u":"demo"})["fuente"] == "navidrome"
+    assert not letras.buscar(params, {})["lineas"]

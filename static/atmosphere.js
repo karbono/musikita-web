@@ -357,11 +357,37 @@ export async function extractColorsFromCover(url) {
   }
 }
 
+export const SKINS = {
+  original: "Original", material: "Material 3", crystal: "Crystal", amoled: "AMOLED",
+  nordic: "Nordic", hifi: "Retro Hi-Fi", neon: "Neon", minimal: "Minimal",
+};
+
+const validSkin = id => typeof id === "string" && Object.prototype.hasOwnProperty.call(SKINS,id);
+
+export function scheduledSkin(app, hour = new Date().getHours()) {
+  const { night, start, end } = app;
+  const active = start > end ? hour >= start || hour < end : hour >= start && hour < end;
+  return active && validSkin(night) ? night : app.skin;
+}
+
+function applySkin(skin) {
+  const root = document.documentElement;
+  if (skin === "original") delete root.dataset.skin;
+  else root.dataset.skin = skin;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute(
+    "content", getComputedStyle(root).getPropertyValue("--bg").trim() || "#0f172a"
+  );
+}
+
 export function getAppearance(user) {
   const key = `musiquita_appearance_${user || "guest"}`;
   try {
     const raw = JSON.parse(localStorage.getItem(key) || "{}");
     return {
+      skin: validSkin(raw.skin) ? raw.skin : "original",
+      night: validSkin(raw.night) ? raw.night : "",
+      start: Number.isInteger(raw.start) && raw.start>=0 && raw.start<24 ? raw.start : 21,
+      end: Number.isInteger(raw.end) && raw.end>=0 && raw.end<24 ? raw.end : 8,
       eco: Boolean(raw.eco),
       preset: raw.preset || "auto",
       bgMode: raw.bgMode || "interactive",
@@ -369,7 +395,7 @@ export function getAppearance(user) {
       scene: SCENE_IDS.includes(raw.scene) ? raw.scene : "auto",
     };
   } catch {
-    return { preset: "auto", bgMode: "interactive", audioReactive: true, scene: "auto" };
+    return { skin: "original", night:"", start:21, end:8, preset: "auto", bgMode: "interactive", audioReactive: true, scene: "auto" };
   }
 }
 
@@ -392,8 +418,7 @@ function applyPalette(pal) {
   root.style.setProperty("--orb-1", `hsl(${pal.h1}, ${pal.s1}%, ${pal.l1}%)`);
   root.style.setProperty("--orb-2", `hsl(${pal.h2}, ${pal.s2}%, ${pal.l2}%)`);
   root.style.setProperty("--orb-3", `hsl(${pal.h3}, ${pal.s3}%, ${pal.l3}%)`);
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute("content", "#0f172a");
+
 }
 
 // Controlador singleton del fondo interactivo y reactivo al audio
@@ -484,8 +509,17 @@ export function setApiAuth(fn) {
   if (typeof fn === "function") withAuth = fn;
 }
 
+export function plainSkin(skin) {
+  return skin === "amoled" || skin === "minimal";
+}
+
+function backgroundOff() {
+  const { eco, bgMode } = ctrl.appearance;
+  return eco || bgMode === "off" || plainSkin(ctrl.activeSkin);
+}
+
 function loadArtistPhotos(artist) {
-  if (ctrl.appearance.eco || ctrl.appearance.bgMode === "off") return;
+  if (backgroundOff()) return;
   const setting = ctrl.appearance.scene;
   if (!artist || (setting !== "auto" && setting !== "artista")) return;
   const key = artist.toLowerCase();
@@ -548,6 +582,27 @@ function startSlideshow() {
   }, every);
 }
 
+let skinTimer;
+function updateSkin() {
+  clearTimeout(skinTimer);
+  const app = ctrl.appearance;
+  ctrl.activeSkin = scheduledSkin(app);
+  applySkin(ctrl.activeSkin);
+  if (!app.night) return;
+  const next = new Date();
+  next.setHours(next.getHours()+1,0,0,0);
+  skinTimer = setTimeout(refreshSchedule, Math.max(1000,next.getTime()-Date.now()+100));
+}
+function refreshSchedule() {
+  const before = ctrl.activeSkin;
+  updateSkin();
+  if (before === ctrl.activeSkin) return;
+  stopLoop();
+  if (!ctrl.photos.length && ctrl.lastArtist) loadArtistPhotos(ctrl.lastArtist);
+  applyScene();
+  startLoop();
+}
+
 function applyScene() {
   const scene = pickScene({
     setting: ctrl.appearance.scene,
@@ -556,7 +611,7 @@ function applyScene() {
   });
   ctrl.scene = scene;
   const wrap = ctrl.imgWrap;
-  const off = ctrl.appearance.eco || ctrl.appearance.bgMode === "off";
+  const off = backgroundOff();
   if (wrap) {
     wrap.classList.remove("scene-artista", "scene-portada", "is-soft");
     if (!off && scene === "artista") wrap.classList.add("scene-artista");
@@ -636,7 +691,7 @@ function refreshTargetPalette() {
 }
 
 function ensureAudioAnalyser() {
-  if (ctrl.appearance.eco || !ctrl.audioEl || !ctrl.appearance.audioReactive) return;
+  if (backgroundOff() || !ctrl.audioEl || !ctrl.appearance.audioReactive) return;
   const src = ctrl.audioEl.currentSrc || ctrl.audioEl.src || "";
   try {
     if (src && new URL(src, location.origin).origin !== location.origin) return;
@@ -682,7 +737,7 @@ function drawFrame(t, staticOnly = false) {
   const h = ctrl.height;
 
   ctx.clearRect(0, 0, w, h);
-  if (ctrl.appearance.eco || ctrl.appearance.bgMode === "off") return;
+  if (backgroundOff()) return;
 
   if (!staticOnly) {
     ctrl.smoothX = lerp(ctrl.smoothX, ctrl.pointerX, 0.05);
@@ -779,7 +834,7 @@ const FPS_MAX = 30;
 const ESCALA_CANVAS = 0.5;
 
 function debeAnimar() {
-  return !ctrl.appearance.eco && !ctrl.reducedMotion && ctrl.appearance.bgMode === "interactive" && !document.hidden && ctrl.playing;
+  return !backgroundOff() && !ctrl.reducedMotion && ctrl.appearance.bgMode === "interactive" && !document.hidden && ctrl.playing;
 }
 
 function startLoop() {
@@ -855,7 +910,7 @@ export const atmosphere = {
       );
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) stopLoop();
-        else startLoop();
+        else { refreshSchedule(); startLoop(); }
       });
       audioEl?.addEventListener("play", ensureAudioAnalyser, { passive: true });
     }
@@ -869,6 +924,7 @@ export const atmosphere = {
   setUser(user) {
     ctrl.user = user || "guest";
     ctrl.appearance = getAppearance(ctrl.user);
+    updateSkin();
     ctrl.trackPalette = null;
     ctrl.lastTrackKey = "";
     ctrl.taste = detectTasteProfile({ user: ctrl.user });
@@ -931,6 +987,7 @@ export const atmosphere = {
 
   setAppearance(patch) {
     ctrl.appearance = saveAppearance(ctrl.user, patch);
+    updateSkin();
     refreshTargetPalette();
     if (!ctrl.photos.length && ctrl.lastArtist) loadArtistPhotos(ctrl.lastArtist);
     applyScene();

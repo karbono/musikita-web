@@ -38,3 +38,30 @@ test("taste labels unchanged", () => {
   assert.equal(m.detectTasteProfile({ user: "alex" }).label, "Atardecer Cálido");
   assert.equal(m.detectTasteProfile({ user: "guest" }).label, "Océano Calma");
 });
+
+test("estilo por cuenta, compatible con preferencias anteriores", () => {
+  const values = new Map();
+  globalThis.localStorage = { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v) };
+  try {
+    assert.equal(m.getAppearance("a").skin, "original");
+    for (const skin of Object.keys(m.SKINS)) {
+      m.saveAppearance("a", { skin, eco:true });
+      m.saveAppearance("a", { preset:"cobalt" });
+      assert.equal(m.getAppearance("a").skin, skin);
+      assert.equal(m.getAppearance("a").eco, true);
+      assert.equal(m.getAppearance("b").skin, "original");
+    }
+    for (const skin of ["constructor","invalid",null,["neon"]]) {
+      m.saveAppearance("a", { skin });
+      assert.equal(m.getAppearance("a").skin, "original");
+    }
+  } finally { delete globalThis.localStorage; }
+});
+
+test("estilo por horario local con y sin cambio de día",()=>{
+  const app = {skin:"material",night:"amoled",start:21,end:8};
+  assert.deepEqual([7,8,20,21,0].map(h=>m.scheduledSkin(app,h)),
+    ["amoled","material","material","amoled","amoled"]);
+  assert.equal(m.scheduledSkin({...app,start:1},2),"amoled");
+  assert.equal(m.scheduledSkin({...app,night:""},22),"material");
+});

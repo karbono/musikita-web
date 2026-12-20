@@ -2335,6 +2335,41 @@ def escribir_csv_interno(filas):
     return guardar_csv_temporal(buf.getvalue().encode("utf-8"))
 
 
+@app.post("/api/web/vinculo")
+def vista_vinculo():
+    """Consulta anónima de una lista pública. No crea trabajos ni escribe playlists."""
+    datos = request.get_json(silent=True)
+    enlace = datos.get("url") if isinstance(datos, dict) else None
+    if not isinstance(enlace, str):
+        return jsonify(error="Falta el enlace"), 400
+    tipo, pid = detectar_fuente_url(enlace)
+    aviso = ""
+    try:
+        if tipo == "spotify" and pid.startswith("playlist:"):
+            titulo, filas, aviso = spotify_lista(pid)
+            url = "https://open.spotify.com/playlist/" + pid.split(":")[1]
+        elif tipo == "deezer":
+            titulo, filas = deezer_playlist(pid)
+            url = "https://www.deezer.com/playlist/" + pid
+        elif tipo == "lista":
+            lista = YTMusic().get_playlist(pid, limit=500)
+            titulo = lista.get("title")
+            filas = [{"titulo": t.get("title"), "artista": nombres(t)}
+                     for t in (lista.get("tracks") or []) if t.get("videoId") and t.get("isAvailable", True)]
+            url = "https://music.youtube.com/playlist?list=" + pid
+        else:
+            return jsonify(error="Usa el enlace directo de una playlist pública de YouTube, Spotify o Deezer"), 400
+    except Exception:
+        return jsonify(error="No se ha podido consultar la lista pública"), 502
+    if len(filas) >= 500:
+        aviso = "Se comprueban los primeros 500 temas disponibles."
+    temas = [{"titulo": str(t["titulo"])[:200], "artista": str(t.get("artista") or "")[:200]}
+             for t in filas[:500] if t.get("titulo")]
+    if not temas:
+        return jsonify(error="No se han encontrado temas disponibles"), 422
+    return jsonify(url=url, titulo=str(titulo or "Playlist")[:120], temas=temas, aviso=aviso)
+
+
 @app.post("/api/importar")
 def importar():
     """{url, nombre?, silencio?} JSON, o multipart con `csv` (+ nombre, silencio)."""
@@ -2772,6 +2807,30 @@ def _playlist_request(endpoint, **args):
     if result.get("status") != "ok":
         raise ValueError("Navidrome rechazó la operación")
     return result
+
+
+@app.post("/api/web/playlist/guardar")
+def guardar_cola():
+    """Una petición de formulario a Subsonic, sin concatenar IDs en la URL."""
+    request.max_content_length = 2 * 1024 * 1024
+    data = request.get_json(silent=True)
+    name = data.get("name") if isinstance(data, dict) else None
+    ids = data.get("ids") if isinstance(data, dict) else None
+    if not (isinstance(name, str) and 0 < len(name.strip()) <= 120 and
+            isinstance(ids, list) and 1 <= len(ids) <= 5000 and
+            all(isinstance(s, str) and 0 < len(s) <= 256 for s in ids)):
+        return jsonify(error="Revisa el nombre y la cola (hasta 5000 temas)"), 400
+    form = dict(g.web_auth, v="1.16.1", c="MusiquitaWeb", f="json", name=name.strip(), songId=ids)
+    try:
+        with _playlist_lock:
+            res = requests.post(f"{NAVIDROME_HTTP}/rest/createPlaylist.view", data=form,
+                                allow_redirects=False, timeout=30)
+            res.raise_for_status()
+            if res.json()["subsonic-response"]["status"] != "ok":
+                return jsonify(error="El servidor rechazó la playlist"), 502
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return jsonify(error="No se pudo confirmar el guardado. Comprueba tus playlists antes de repetir."), 502
+    return jsonify(ok=True)
 
 
 @app.post("/api/web/playlist/quitar")

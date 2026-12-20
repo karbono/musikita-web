@@ -206,12 +206,12 @@ def test_arranque_y_recursos_versionados(client):
     scripts = {}
     for name in ("app.js", "api.js", "player.js", "widgets.js", "style.css", "view.css",
                  "sync.js", "atmosphere.js", "listening.js", "library.js", "search.js", "explore.js",
-                 "videoclip.js", "party.js", "qr.js"):
+                 "videoclip.js", "party.js", "qr.js", "insights.js", "karaoke.js"):
         with client.get(f"/static/{version}/{name}") as res:
             assert res.status_code == 200
             assert res.data == (web.STATIC_DIR / name).read_bytes()
             scripts[name] = res.text
-    for name in ("app.js", "api.js", "player.js", "widgets.js", "style.css", "view.css"):
+    for name in ("app.js", "api.js", "player.js", "widgets.js", "style.css", "view.css", "insights.js", "karaoke.js"):
         assert name in sw
     assert "await restoreAuth()" in scripts["app.js"]
     assert "await setAuth(user, input.value)" in scripts["app.js"]
@@ -464,3 +464,48 @@ def test_fiesta_limita_altas_y_propuestas_por_direccion(client, monkeypatch):
     assert propose(web.app.test_client(), "Sol").status_code == 429
     assert propose(web.app.test_client(), "Noche", "192.0.2.2").status_code == 200
     assert len(fiesta.ROOMS[key]["guests"]) == 3
+
+
+def test_vinculo_publico_anonimo_sin_importar(client, monkeypatch):
+    path = "/api/web/vinculo"
+    assert call(client, path, "POST", json={}).status_code == 401
+    path += "?mk=" + login(client)
+    monkeypatch.setattr(web, "encolar", lambda *_: pytest.fail("no descargar"))
+    monkeypatch.setattr(web, "spotify_lista", lambda key: ("Mix", [{"titulo":"Sol","artista":"Luz"}], ""))
+    url = "https://open.spotify.com/playlist/" + "A"*22
+    r = call(client,path,"POST",json={"url":url+"?si=privado"})
+    assert r.status_code == 200 and r.json["url"] == url
+    assert r.json["temas"] == [{"titulo":"Sol","artista":"Luz"}]
+    for bad in [None, [], "https://invalid.example", url.replace("playlist","album")]:
+        assert call(client,path,"POST",json={"url":bad}).status_code == 400
+
+
+def test_salud_limitada_a_cuenta(client, db):
+    path = "/api/web/salud"
+    assert call(client,path).status_code == 401
+    url = path + "?mk=" + login(client)
+    assert call(client,url).json == dict(total=2, lossless=1, low=1, incomplete=0, duplicates=[])
+    with sqlite3.connect(web.ESCUCHAS) as con:
+        con.execute("INSERT INTO media_file SELECT 'z',title,artist,artist_id,album,album_id,duration,year,genre,suffix,bit_rate,bpm,created_at,album_artist,library_id,missing FROM media_file WHERE id='a'")
+    assert call(client,url).json["duplicates"] == [["Ana","Sol",2]]
+
+
+def test_guardar_cola_larga_por_formulario(client, monkeypatch):
+    path = "/api/web/playlist/guardar"
+    ids = ["track-"+str(i%500) for i in range(600)]
+    data = dict(name=" Mi lista ", ids=ids)
+    assert call(client,path,"POST",json=data).status_code == 401
+    url = path + "?mk=" + login(client)
+    post = Mock()
+    monkeypatch.setattr(web.requests,"post",post)
+    for bad in [None, {}, dict(name=" ",ids=ids), dict(name="A",ids=[""]), dict(name="A",ids=["a"]*5001)]:
+        assert call(client,url,"POST",json=bad).status_code == 400
+    post.assert_not_called()
+    post.return_value.json.return_value = {"subsonic-response":{"status":"ok"}}
+    assert call(client,url,"POST",json=data).json == {"ok":True}
+    post.assert_called_once()
+    assert post.call_args.args[0].endswith("/rest/createPlaylist.view")
+    form = post.call_args.kwargs["data"]
+    assert form["name"] == "Mi lista" and form["songId"] == ids and form["u"] == "otro"
+    post.return_value.json.return_value = {"subsonic-response":{"status":"failed"}}
+    assert call(client,url,"POST",json=data).status_code == 502

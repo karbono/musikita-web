@@ -249,7 +249,7 @@ class TestWebUI(unittest.TestCase):
         self.assertIn("prefers-reduced-motion", css)
 
         with self.client.get("/sw.js") as resp:
-            self.assertIn("musiquita-shell-v40", resp.get_data(as_text=True))
+            self.assertIn("musiquita-shell-v41", resp.get_data(as_text=True))
 
     def test_app_polish_sidebar_player_and_now_playing(self):
         with self.client.get("/") as resp:

@@ -42,6 +42,12 @@
 
 ## Características
 
+- **Apariencia** permite combinar ocho estilos con colores y fondos, programar un estilo alternativo y organizar Inicio. Las combinaciones se guardan por cuenta en el navegador.
+- **Historial de colas** permite guardar una playlist sin retomar la reproducción. Se conserva el orden, incluidas las repeticiones. El límite es de 5000 temas por petición.
+- **Opciones de letra** permite elegir proveedor, abrir un LRC local y ajustar el desfase por canción. El karaoke usa marcas por palabra si existen. La traducción al español requiere un navegador con la API Translator.
+- **Vincular sin descargar** sigue hasta ocho playlists públicas mediante enlaces directos de YouTube, Spotify y Deezer. Al abrir Importar se revisa una lista pendiente, con un mínimo de 24 horas entre comprobaciones automáticas de esa lista. Solo se comparan los primeros 500 temas disponibles o el límite del proveedor.
+- **Mis cifras** incluye tarjetas PNG y, con el índice de Navidrome, un informe de formatos, etiquetas y posibles duplicados. El informe no analiza el contenido del audio.
+
 - **SPA moderna (PWA)** con modo oscuro, atmósfera visual dinámica por portada/gustos, cola persistente, atajos de teclado y sincronización entre dispositivos.
 - **Compatibilidad OpenSubsonic + extras para Navidrome**: proxy unificado en `/rest/*` sin problemas de CORS y con autenticación estricta mediante cookie de sesión `HttpOnly` + `SameSite=Strict`.
 - **Letras sincronizadas**: combina YouTube Music, letras incrustadas/Subsonic y LRCLIB con caché SQLite local y alineación de tiempos.
@@ -202,6 +208,8 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 MUSIKITA_ENV_FILE="" .venv/bin/pytest
 node --test tests/js/*.mjs
+# Opcional, con Playwright y Firefox instalados
+node tests/browser/history.cjs
 ```
 
 ---

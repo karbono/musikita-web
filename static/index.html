@@ -9,8 +9,8 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <meta name="theme-color" content="#0f172a">
-  <link rel="stylesheet" href="/static/v40/style.css">
-  <link rel="stylesheet" href="/static/v40/view.css">
+  <link rel="stylesheet" href="/static/v41/style.css">
+  <link rel="stylesheet" href="/static/v41/view.css">
 </head>
 <body>
   <div id="ambient-images" class="ambient-images" aria-hidden="true"><div class="amb-layer"></div><div class="amb-layer"></div></div>
@@ -174,6 +174,9 @@
       <div class="row gap-xs">
         <button class="btn-icon" data-sleep data-icon="moon" title="Temporizador" aria-label="Temporizador"></button>
         <button class="btn-icon desktop-only" data-compact data-icon="pip" aria-label="Mini reproductor" title="Mini reproductor"></button>
+        <button class="btn-icon desktop-only" id="np-room" aria-label="Modo salón" title="Modo salón" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M7 21h10"/></svg>
+        </button>
         <button class="btn-icon" id="np-devices" data-sync-devices title="Conectar a un dispositivo" aria-label="Conectar a un dispositivo" aria-haspopup="dialog" aria-expanded="false">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></svg>
         </button>
@@ -424,6 +427,6 @@
   <audio id="audio-main" preload="auto"></audio>
   <audio id="audio-preview" preload="auto"></audio>
 
-  <script type="module" src="/static/v40/app.js"></script>
+  <script type="module" src="/static/v41/app.js"></script>
 </body>
 </html>

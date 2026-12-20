@@ -790,6 +790,13 @@ def validar(args):
         return None, "duracion invalida"
     if not out["id"] and not (out["artista"] and out["titulo"]):
         return None, "falta id o artista+titulo"
+    fuente = args.get("fuente", "auto")
+    if fuente not in ("auto", "lrclib", "ytmusic", "navidrome"):
+        return None, "fuente no válida"
+    if fuente in ("lrclib", "ytmusic") and not (out["artista"] and out["titulo"]):
+        return None, "Esta fuente necesita artista y título"
+    if fuente != "auto":
+        out["fuente"] = fuente
     return out, None
 
 
@@ -808,7 +815,25 @@ def meta_por_id(id_):
 
 
 def buscar(p, auth=None):
-    res, _ = _buscar(p, auth)
+    fuente = p.get("fuente", "auto")
+    if fuente == "auto":
+        res, _ = _buscar(p, auth)
+    else:
+        # Las selecciones manuales no deben contaminar la caché automática.
+        artista, titulo = p["artista"], p["titulo"]
+        try:
+            if fuente == "navidrome":
+                res = de_navidrome_http(p["id"], artista, titulo, auth)
+            elif not artista or not titulo:
+                return vacio()
+            elif fuente == "lrclib":
+                res = de_lrclib(artista, titulo, p["album"], p["duracion"])
+            else:
+                res = de_ytmusic(artista, titulo, p["duracion"])
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            return vacio()
+        if not res:
+            return vacio()
     # Todas las fuentes (YTM, LRCLIB y la incrustada, que pone ytm-import desde ellas) vienen
     # temporizadas para la pista del disco; si el fichero salió del videoclip, se desplazan.
     # El vid es solo el del índice del fichero: el que mande el cliente no fija el desfase.
