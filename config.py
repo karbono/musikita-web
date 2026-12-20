@@ -79,9 +79,16 @@ def _parse_list(raw: str) -> list[str]:
 
 
 def _find_bin(name: str) -> str:
-    sibling = Path(sys.executable).resolve().parent / name
-    if sibling.is_file() and os.access(sibling, os.X_OK):
-        return str(sibling)
+    # En venvs Linux, sys.executable suele ser symlink a /usr/bin/python3.x;
+    # probar primero la carpeta del ejecutable sin resolve() y sys.prefix/bin.
+    candidates = (
+        Path(sys.executable).absolute().parent / name,
+        Path(sys.prefix) / "bin" / name,
+        Path(sys.executable).resolve().parent / name,
+    )
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
     found = shutil.which(name)
     return found or name
 

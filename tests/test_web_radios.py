@@ -227,8 +227,8 @@ class TestWebRadios(unittest.TestCase):
 
     def test_live_mixup_all_families_coherent(self):
         import config
-        if not config.has_navidrome_db(web.NAVIDROME):
-            self.skipTest('requiere navidrome.db real')
+        if not config.has_navidrome_db(web.NAVIDROME) or not web.ESCUCHAS.is_file():
+            self.skipTest('requiere navidrome.db y escuchas.db reales')
         client = web.app.test_client()
         for fam in ('Tranquila', 'Rap y trap', 'Urbano latino', 'Pop', 'Electronica'):
             resp = client.get(f'/api/mixup?familia={fam}&n=20')

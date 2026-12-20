@@ -255,3 +255,24 @@ def test_ytm_escuchas_ignora_usuarios(tmp_path, monkeypatch):
     rows = con.execute("SELECT usuario, artistas, titulo FROM escuchas").fetchall()
     con.close()
     assert rows == [("alice", "B", "T2")]
+
+
+def test_find_bin_en_venv_con_symlink(tmp_path, monkeypatch):
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    real_py = real_dir / "python3"
+    real_py.write_text("#!/bin/sh\n", encoding="utf-8")
+    real_py.chmod(0o755)
+
+    venv_dir = tmp_path / "venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    venv_py = venv_bin / "python"
+    venv_py.symlink_to(real_py)
+    tool = venv_bin / "demo-tool"
+    tool.write_text("#!/bin/sh\n", encoding="utf-8")
+    tool.chmod(0o755)
+
+    monkeypatch.setattr(config.sys, "executable", str(venv_py))
+    monkeypatch.setattr(config.sys, "prefix", str(venv_dir))
+    assert config._find_bin("demo-tool") == str(tool)

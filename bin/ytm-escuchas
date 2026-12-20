@@ -18,6 +18,7 @@ _REPO_DIR = str(Path(__file__).resolve().parent.parent)
 if _REPO_DIR not in sys.path:
     sys.path.insert(0, _REPO_DIR)
 import config  # noqa: E402
+import porusuario  # noqa: E402
 
 DB = config.STATE_DIR / "escuchas.db"
 UNIDAD = config.NAVIDROME_SYSTEMD_UNIT
@@ -105,7 +106,7 @@ def main():
         ts = int(entrada.get("__REALTIME_TIMESTAMP", "0")) // 1_000_000
         usuario = RE_USUARIO.search(mensaje)
         usuario = usuario.group(1) if usuario else None
-        if usuario and usuario.lower() in IGNORAR:
+        if usuario and (usuario.lower() in IGNORAR or porusuario.canon(usuario) in IGNORAR):
             continue
         datos = (usuario, artista.group(1), titulo.group(1))
         if reciente(con, *datos, ts):
