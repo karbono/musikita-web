@@ -316,7 +316,7 @@ class TestRecomendar(unittest.TestCase):
             INSERT INTO user VALUES('u1','admin',1),('u2','alice',0);
             INSERT INTO user_library VALUES('u1',1),('u2',2);
             INSERT INTO media_file VALUES
-                ('m1','T1','Recycled J','Recycled J','A1','p1',1,0),
+                ('m1','T1','Bruma K','Bruma K','A1','p1',1,0),
                 ('m2','T2','Reik','Reik','A2','p2',2,0),
                 ('m3','T3','Reik • Camila','Reik','A2','p3',2,0),
                 ('m4','T4','Jesse & Joy','Jesse & Joy','A3','p4',2,0);
@@ -332,11 +332,11 @@ class TestRecomendar(unittest.TestCase):
             self.assertIn("Camila", s)
             self.assertIn("Jesse & Joy", s)
             self.assertGreater(s["Jesse & Joy"], s["Reik"])
-            self.assertNotIn("Recycled J", s)
+            self.assertNotIn("Bruma K", s)
             fuera_alice = self.rec.en_biblioteca("alice")
             self.assertIn("reik", fuera_alice)
             self.assertIn("camila", fuera_alice)
-            self.assertNotIn("recycledj", fuera_alice)
+            self.assertNotIn("brumak", fuera_alice)
         finally:
             self.rec.NAVIDROME = prev
 
