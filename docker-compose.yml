@@ -35,7 +35,7 @@ services:
     profiles: ["navidrome"]
     restart: unless-stopped
     ports:
-      - "${NAVIDROME_PORT:-4533}:4533"
+      - "${NAVIDROME_BIND:-127.0.0.1}:${NAVIDROME_PORT:-4533}:4533"
     environment:
       ND_MUSICFOLDER: /music
       ND_DATAFOLDER: /data

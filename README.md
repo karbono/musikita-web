@@ -1,8 +1,42 @@
-# MusiKita Web
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="static/brand/musikita-dark.svg">
+    <img src="static/brand/musikita-light.svg" alt="MusiKita Web" width="96" height="96">
+  </picture>
 
-Interfaz web PWA, API proxy y conjunto de herramientas para **Navidrome** y otros servidores compatibles con **OpenSubsonic** (Gonic, Airsonic-Advanced, Subsonic, etc.).
+  <h1>MusiKita Web</h1>
 
-Incluye reproducción en streaming, letras sincronizadas (con ajuste automático cuando el fichero procede de un videoclip), videoclips sincronizados, mezclas inteligentes, catálogo y estadísticas de escucha, salas de fiesta con QR, búsqueda e importación de listas, recomendaciones y avisos opcionales.
+  <p>
+    Interfaz web PWA, proxy API y herramientas CLI para <strong>Navidrome</strong> y servidores compatibles con <strong>OpenSubsonic</strong><br>
+    (Gonic, Airsonic-Advanced, Subsonic, etc.).
+  </p>
+
+  <p>
+    <a href="https://github.com/karbono/musikita-web/actions/workflows/ci.yml"><img src="https://github.com/karbono/musikita-web/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-3b82f6.svg" alt="Licencia MIT"></a>
+    <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab.svg" alt="Python 3.10+">
+    <img src="https://img.shields.io/badge/OpenSubsonic-Navidrome-2dd4bf.svg" alt="OpenSubsonic / Navidrome">
+    <img src="https://img.shields.io/badge/Docker-Compose-2496ed.svg" alt="Docker Compose">
+  </p>
+</div>
+
+<p align="center">
+  <img src="docs/screenshots/home-desktop.webp" alt="MusiKita Web — Inicio en escritorio" width="100%">
+</p>
+
+---
+
+## Capturas
+
+| Ahora suena y letras sincronizadas | Biblioteca y filtros |
+| :---: | :---: |
+| <img src="docs/screenshots/now-playing-desktop.webp" alt="Ahora suena con letras sincronizadas" width="100%"> | <img src="docs/screenshots/library-desktop.webp" alt="Biblioteca con filtros y carátulas" width="100%"> |
+
+| Tu música en cifras | Inicio y reproductor móvil (PWA) |
+| :---: | :---: |
+| <img src="docs/screenshots/stats-desktop.webp" alt="Estadísticas de escucha" width="100%"> | <img src="docs/screenshots/mobile-home.webp" alt="Inicio en móvil" width="44%">&nbsp;&nbsp;&nbsp;<img src="docs/screenshots/mobile-now-playing.webp" alt="Ahora suena en móvil" width="44%"> |
+
+<sub>Capturas generadas con un catálogo de demostración ficticio.</sub>
 
 ---
 
@@ -75,7 +109,10 @@ docker compose --profile navidrome up -d --build
 
 En `musikita.env` fija `MUSIKITA_SUBSONIC_URL=http://navidrome:4533` y, si quieres el modo SQLite completo, descomenta el volumen `./navidrome:/navidrome:ro` y `MUSIKITA_NAVIDROME_DB=/navidrome/navidrome.db`.
 
-La web estará disponible en `http://localhost:8088` (vinculada a `127.0.0.1` por defecto; cambia `MUSIKITA_BIND=0.0.0.0` o `MUSIKITA_PORT` si necesitas otro enlace o puerto). Si tu proxy inverso corre en el host y el contenedor recibe tráfico desde el bridge de Docker, añade la IP/subred del gateway de Docker a `MUSIKITA_TRUSTED_PROXIES` en `musikita.env`.
+La web estará disponible en `http://localhost:8088` (tanto MusiKita como el perfil opcional de Navidrome se enlazan a `127.0.0.1` por defecto).
+
+> [!NOTE]
+> Las variables propias de **Compose** (`MUSIKITA_BIND`, `MUSIKITA_PORT`, `NAVIDROME_BIND`, `NAVIDROME_PORT`, `PUID`, `PGID`, `MUSIC_HOST_PATH`, `NAVIDROME_DATA_PATH`) se definen en el shell o en un fichero `.env` junto a `docker-compose.yml`, mientras que las de la aplicación (`MUSIKITA_SUBSONIC_URL`, `MUSIKITA_PUBLIC_HOST`, `TZ`, integraciones, etc.) van en `musikita.env`. Si tu proxy inverso corre en el host y el contenedor recibe tráfico desde el bridge de Docker, añade la IP/subred del gateway de Docker a `MUSIKITA_TRUSTED_PROXIES` en `musikita.env`.
 
 ---
 
@@ -87,9 +124,9 @@ cd musikita-web
 ./install.sh
 ```
 
-El instalador es interactivo: comprueba dependencias, te pregunta el tipo y URL de tu servidor (Navidrome u otro OpenSubsonic), comprueba `/rest/ping.view`, crea el `venv`, genera `/etc/musikita/musikita.env` con permisos `0600`, enlaza las utilidades `ytm-*` en `/usr/local/bin/` y opcionalmente instala y activa las unidades `systemd`.
+El instalador es interactivo: comprueba dependencias, te pregunta el tipo y URL de tu servidor (Navidrome u otro OpenSubsonic), verifica `/rest/ping.view`, crea el `venv`, genera `/etc/musikita/musikita.env` con permisos `0600` (conservando ajustes y claves previas si ya existía), enlaza las utilidades `ytm-*` en `/usr/local/bin/` y opcionalmente instala y activa las unidades `systemd`.
 
-También admite `--non-interactive` (leyendo variables `MUSIKITA_*` del entorno).
+También admite `--non-interactive` (leyendo variables `MUSIKITA_*` del entorno) y `--update` (actualiza el directorio guardado en `MUSIKITA_INSTALL_DIR`).
 
 ---
 

@@ -82,8 +82,56 @@ prompt_yn() {
   esac
 }
 
+# Helpers para leer ficheros musikita.env (p. ej. 0600 root:root) sin ejecutarlos con source.
+strip_quotes() {
+  local v="$1"
+  if [ "${#v}" -ge 2 ]; then
+    if [[ "$v" == \"*\" ]] || [[ "$v" == \'*\' ]]; then
+      v="${v:1:${#v}-2}"
+    fi
+  fi
+  printf '%s' "$v"
+}
+
+env_file_exists() {
+  local f="$1" parent
+  parent="$(dirname "$f")"
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    return 0
+  elif [ -d "$parent" ] && [ ! -x "$parent" ]; then
+    run_root test -e "$f" 2>/dev/null || run_root test -L "$f" 2>/dev/null
+    return $?
+  fi
+  return 1
+}
+
+read_env_to_file() {
+  local f="$1" out="$2" parent
+  parent="$(dirname "$f")"
+  if [ -r "$f" ]; then
+    cat "$f" >"$out"
+  elif [ -e "$f" ] || [ -L "$f" ]; then
+    run_root cat "$f" >"$out" || { echo "Error: no se pudo leer $f" >&2; return 1; }
+  elif [ -d "$parent" ] && [ ! -x "$parent" ]; then
+    if run_root test -e "$f" 2>/dev/null || run_root test -L "$f" 2>/dev/null; then
+      run_root cat "$f" >"$out" || { echo "Error: no se pudo leer $f" >&2; return 1; }
+    fi
+  fi
+}
+
 if [ "$MODE" = "update" ]; then
   check_deps
+  if [ -z "${MUSIKITA_INSTALL_DIR:-}" ]; then
+    tmp_update_env="$(mktemp)"
+    if ! read_env_to_file "$ENV_FILE" "$tmp_update_env"; then
+      rm -f "$tmp_update_env"
+      exit 1
+    fi
+    saved_dir="$(grep -E '^MUSIKITA_INSTALL_DIR=' "$tmp_update_env" | tail -n1 | cut -d= -f2- || true)"
+    rm -f "$tmp_update_env"
+    saved_dir="$(strip_quotes "$saved_dir")"
+    [ -n "$saved_dir" ] && INSTALL_DIR="$saved_dir"
+  fi
   echo "==> Actualizando repositorio en $REPO_DIR"
   if [ -d "$REPO_DIR/.git" ]; then
     git -C "$REPO_DIR" pull --ff-only
@@ -111,12 +159,86 @@ if [ "$MODE" = "update" ]; then
   exit 0
 fi
 
+# Carga valores existentes de musikita.env (sin ejecutarlo con source) para no perder
+# ajustes previos ni claves personalizadas al reconfigurar.
+KNOWN_ENV_KEYS=(
+  MUSIKITA_INSTALL_DIR MUSIKITA_SUBSONIC_URL MUSIKITA_NAVIDROME_DB MUSIKITA_MUSIC_ROOT
+  MUSIKITA_MUSIC_DIR MUSIKITA_TRASH_DIR MUSIKITA_STAGING_DIR MUSIKITA_CONFIG_DIR
+  MUSIKITA_STATE_DIR MUSIKITA_LISTEN MUSIKITA_THREADS MUSIKITA_PUBLIC_HOST
+  MUSIKITA_PUBLIC_SCHEME MUSIKITA_TRUSTED_PROXIES MUSIKITA_AUTH_ESTRICTA MUSIKITA_ADMIN_USER
+  MUSIKITA_USER_ALIASES MUSIKITA_NAVIDROME_UNIT TZ
+)
+ENV_FROM_PROCESS=" "
+for _k in "${KNOWN_ENV_KEYS[@]}"; do
+  if [ -n "${!_k+x}" ]; then
+    ENV_FROM_PROCESS+="${_k} "
+  fi
+done
+LOADED_ENV_KEYS=""
+EXISTING_ENV_EXTRAS=()
+
+load_existing_env() {
+  local f="$1" line key val tmp_env_in
+  tmp_env_in="$(mktemp)"
+  if ! read_env_to_file "$f" "$tmp_env_in"; then
+    rm -f "$tmp_env_in"
+    exit 1
+  fi
+  if [ ! -s "$tmp_env_in" ]; then
+    rm -f "$tmp_env_in"
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      ""|\#*) continue ;;
+    esac
+    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      case "$key" in
+        MUSIKITA_INSTALL_DIR|MUSIKITA_SUBSONIC_URL|MUSIKITA_NAVIDROME_DB|MUSIKITA_MUSIC_ROOT|\
+        MUSIKITA_MUSIC_DIR|MUSIKITA_TRASH_DIR|MUSIKITA_STAGING_DIR|MUSIKITA_CONFIG_DIR|\
+        MUSIKITA_STATE_DIR|MUSIKITA_LISTEN|MUSIKITA_THREADS|MUSIKITA_PUBLIC_HOST|\
+        MUSIKITA_PUBLIC_SCHEME|MUSIKITA_TRUSTED_PROXIES|MUSIKITA_AUTH_ESTRICTA|MUSIKITA_ADMIN_USER|\
+        MUSIKITA_USER_ALIASES|MUSIKITA_NAVIDROME_UNIT|TZ)
+          if [[ "$ENV_FROM_PROCESS" != *" ${key} "* ]]; then
+            val="$(strip_quotes "$val")"
+            printf -v "$key" '%s' "$val"
+            if [[ " ${LOADED_ENV_KEYS} " != *" ${key} "* ]]; then
+              LOADED_ENV_KEYS="${LOADED_ENV_KEYS} ${key}"
+            fi
+          fi
+          ;;
+        *)
+          EXISTING_ENV_EXTRAS+=("${key}=${val}")
+          ;;
+      esac
+    fi
+  done < "$tmp_env_in"
+  rm -f "$tmp_env_in"
+}
+
 check_deps
+ORIG_ENV_FILE="$ENV_FILE"
+load_existing_env "$ENV_FILE"
+INSTALL_DIR="${MUSIKITA_INSTALL_DIR:-$INSTALL_DIR}"
+CONFIG_DIR="${MUSIKITA_CONFIG_DIR:-$CONFIG_DIR}"
+STATE_DIR="${MUSIKITA_STATE_DIR:-$STATE_DIR}"
 
 echo "=== Instalador de MusiKita Web ==="
 prompt_val INSTALL_DIR "Directorio de la aplicación" "$INSTALL_DIR"
 prompt_val CONFIG_DIR "Directorio de configuración" "$CONFIG_DIR"
 prompt_val STATE_DIR "Directorio de estado (SQLite/JSON)" "$STATE_DIR"
+
+ENV_FILE="${CONFIG_DIR}/musikita.env"
+if [ "$ENV_FILE" != "$ORIG_ENV_FILE" ] && env_file_exists "$ENV_FILE"; then
+  for _k in $LOADED_ENV_KEYS; do
+    unset "$_k"
+  done
+  LOADED_ENV_KEYS=""
+  EXISTING_ENV_EXTRAS=()
+  load_existing_env "$ENV_FILE"
+fi
 
 if [ "$NON_INTERACTIVE" -eq 0 ]; then
   echo
@@ -133,10 +255,11 @@ prompt_val SUBSONIC_URL "URL del servidor OpenSubsonic/Navidrome" "${MUSIKITA_SU
 SUBSONIC_URL="${SUBSONIC_URL%/}"
 
 if command -v curl >/dev/null 2>&1; then
-  if curl -fsS --max-time 5 "${SUBSONIC_URL}/rest/ping.view?f=json&v=1.16.1&c=musikita-install" >/dev/null 2>&1; then
-    echo "  OK: el servidor responde en ${SUBSONIC_URL}/rest/ping.view"
+  ping_body="$(curl -fsS --max-time 5 "${SUBSONIC_URL}/rest/ping.view?f=json&v=1.16.1&c=musikita-install" 2>/dev/null || true)"
+  if printf '%s' "$ping_body" | grep -q '"subsonic-response"'; then
+    echo "  OK: servidor OpenSubsonic detectado en ${SUBSONIC_URL}/rest/ping.view"
   else
-    echo "  Aviso: no hubo respuesta en ${SUBSONIC_URL}/rest/ping.view (comprueba URL o si ya está arrancado)."
+    echo "  Aviso: no se detectó respuesta OpenSubsonic en ${SUBSONIC_URL}/rest/ping.view (comprueba URL o si ya está arrancado)."
   fi
 fi
 
@@ -149,13 +272,13 @@ fi
 
 prompt_val MUSIC_ROOT "Carpeta raíz de música" "${MUSIKITA_MUSIC_ROOT:-/music}"
 prompt_val MUSIC_DIR "Carpeta de biblioteca indexada por el servidor" "${MUSIKITA_MUSIC_DIR:-$MUSIC_ROOT}"
+TRASH_DIR_VAL="${MUSIKITA_TRASH_DIR:-${MUSIC_ROOT}/.papelera}"
+STAGING_DIR_VAL="${MUSIKITA_STAGING_DIR:-${MUSIC_ROOT}/.ytm-staging}"
 prompt_val PUBLIC_HOST "Dominio público HTTPS si usas proxy inverso (vacío = acceso HTTP directo)" "${MUSIKITA_PUBLIC_HOST:-}"
 prompt_val TZ_VAL "Zona horaria (ej. Europe/Madrid, UTC)" "${TZ:-UTC}"
 default_listen="0.0.0.0:8088"
 [ -n "$PUBLIC_HOST" ] && default_listen="127.0.0.1:8088"
 prompt_val LISTEN_VAL "Dirección y puerto de escucha" "${MUSIKITA_LISTEN:-$default_listen}"
-
-ENV_FILE="${CONFIG_DIR}/musikita.env"
 
 echo
 echo "==> Preparando directorios y entorno virtual"
@@ -164,7 +287,7 @@ if [ "$INSTALL_DIR" != "$REPO_DIR" ]; then
   run_root cp -a "$REPO_DIR"/*.py "$REPO_DIR"/requirements*.txt "$REPO_DIR"/pytest.ini "$REPO_DIR"/README.md "$REPO_DIR"/LICENSE "$INSTALL_DIR/"
   run_root cp -a "$REPO_DIR"/static "$REPO_DIR"/bin "$REPO_DIR"/deploy "$INSTALL_DIR/"
 fi
-run_root mkdir -p "$CONFIG_DIR" "$STATE_DIR" "$MUSIC_DIR" "${MUSIC_ROOT}/.papelera" "${MUSIC_ROOT}/.ytm-staging"
+run_root mkdir -p "$CONFIG_DIR" "$STATE_DIR" "$MUSIC_DIR" "$TRASH_DIR_VAL" "$STAGING_DIR_VAL"
 if [ -w "$INSTALL_DIR/bin" ]; then
   chmod +x "$INSTALL_DIR"/bin/ytm-*
 else
@@ -186,7 +309,7 @@ else
   run_root "$INSTALL_DIR/venv/bin/pip" install -r "$INSTALL_DIR/requirements.txt"
 fi
 
-if [ -f "$ENV_FILE" ]; then
+if env_file_exists "$ENV_FILE"; then
   backup="${ENV_FILE}.bak-$(date +%Y%m%d%H%M%S)"
   echo "==> Respaldando configuración anterior en $backup"
   run_root cp -a "$ENV_FILE" "$backup"
@@ -196,12 +319,13 @@ echo "==> Escribiendo $ENV_FILE (modo 0600)"
 tmp_env="$(mktemp)"
 cat >"$tmp_env" <<EOF
 # Generado por install.sh — protege este fichero (chmod 600).
+MUSIKITA_INSTALL_DIR=${INSTALL_DIR}
 MUSIKITA_SUBSONIC_URL=${SUBSONIC_URL}
 MUSIKITA_NAVIDROME_DB=${NAVIDROME_DB}
 MUSIKITA_MUSIC_ROOT=${MUSIC_ROOT}
 MUSIKITA_MUSIC_DIR=${MUSIC_DIR}
-MUSIKITA_TRASH_DIR=${MUSIC_ROOT}/.papelera
-MUSIKITA_STAGING_DIR=${MUSIC_ROOT}/.ytm-staging
+MUSIKITA_TRASH_DIR=${TRASH_DIR_VAL}
+MUSIKITA_STAGING_DIR=${STAGING_DIR_VAL}
 MUSIKITA_CONFIG_DIR=${CONFIG_DIR}
 MUSIKITA_STATE_DIR=${STATE_DIR}
 MUSIKITA_LISTEN=${LISTEN_VAL}
@@ -215,6 +339,13 @@ MUSIKITA_USER_ALIASES=${MUSIKITA_USER_ALIASES:-}
 MUSIKITA_NAVIDROME_UNIT=${MUSIKITA_NAVIDROME_UNIT:-navidrome}
 TZ=${TZ_VAL}
 EOF
+if [ "${#EXISTING_ENV_EXTRAS[@]}" -gt 0 ]; then
+  {
+    echo
+    echo "# Claves personalizadas conservadas"
+    printf '%s\n' "${EXISTING_ENV_EXTRAS[@]}"
+  } >>"$tmp_env"
+fi
 run_root install -m 600 "$tmp_env" "$ENV_FILE"
 rm -f "$tmp_env"
 
