@@ -1,0 +1,661 @@
+#!/usr/bin/env python3
+"""Recomienda artistas nuevos cruzando lo que suena (escuchas.db) con Last.fm.
+
+  ytm-recomendar similares   artistas parecidos que NO estan en la biblioteca
+  ytm-recomendar novedades   discos recientes de los artistas que ya escucha
+  ytm-recomendar generos     genero (Last.fm) de cada artista de la biblioteca
+  ytm-recomendar todo        todo eso (lo que corre el timer)
+
+similares/todo aceptan un usuario de Navidrome como 2o argumento; sin el, se
+calculan todos los usuarios con historial o favoritos. Las recomendaciones son por usuario
+(tabla recomendaciones.usuario); las novedades salen de las semillas de todos.
+
+Las semillas salen del historial cosechado del journal; si aun hay poco, se completan
+con la biblioteca de Navidrome, que tambien dice algo del gusto. Todo se cachea en
+escuchas.db para no machacar la API de Last.fm en cada vuelta.
+"""
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+import requests
+from concurrent.futures import ThreadPoolExecutor
+
+_REPO_DIR = str(Path(__file__).resolve().parent.parent)
+if _REPO_DIR not in sys.path:
+    sys.path.insert(0, _REPO_DIR)
+import config  # noqa: E402
+import porusuario   # noqa: E402
+import cuentayt   # noqa: E402
+
+
+def _abrir_yt(ruta):
+    """Sesion de YouTube Music de ese fichero: cookies de navegador u OAuth."""
+    return cuentayt.abrir(ruta)
+
+DB = config.STATE_DIR / "escuchas.db"
+NAVIDROME = config.navidrome_ro_uri()
+CLAVES = config.CONFIG_DIR / "lastfm.env"
+AUTH_ADMIN = config.CONFIG_DIR / "auth.json"
+API = "https://ws.audioscrobbler.com/2.0/"
+CACHE_DIAS = 14
+MAX_SEMILLAS = 25
+MAX_RECOMENDACIONES = 40
+POR_ARTISTA = 5        # tope de novedades por artista, albumes primero
+RECIENTE = 30 * 86400   # lo escuchado este ultimo mes pesa el doble
+
+
+def limpiar(nombre):
+    """Colapsa los tags que repiten el mismo nombre ("X & X" -> "X").
+
+    Solo se parte por "&" si TODOS los trozos son el mismo artista; asi no se rompen
+    los nombres que llevan "&" de verdad, tipo "Simon & Garfunkel".
+    """
+    nombre = " ".join(nombre.split())
+    trozos = [t.strip() for t in nombre.split("&") if t.strip()]
+    if len(trozos) > 1 and len({normalizar(t) for t in trozos}) == 1:
+        return trozos[0]
+    return nombre
+
+
+# Los tags de Last.fm son de la gente: vienen paises ("Colombia"), idiomas ("spanish"),
+# opiniones ("mediocre") y el nombre del propio artista. Solo valen los que estan aqui.
+# Se coge el primero de la lista (van por popularidad) que caiga en GENEROS; "latin" y
+# compania quedan de reserva porque son demasiado amplios para ordenar por ellos.
+GENEROS = {
+    "reggaeton":  ["reggaeton", "reggeaton", "perreo", "urbano latino", "latin urban", "urban", "urbano",
+                   "dembow", "corridos tumbados", "corrido", "corridos", "norteno", "regional mexicano"],
+    "rap":        ["rap", "hip hop", "hip-hop", "spanish hip hop", "spanish hip-hop",
+                   "spanish rap", "rap espanol", "boom bap", "underground hip-hop",
+                   "venezuelan hip hop", "argentine hip hop", "mexican hip hop", "freestyle", "rap latino"],
+    "trap":       ["trap", "latin trap", "trap latino"],
+    "salsa":      ["salsa", "tropical", "timba", "son cubano", "plena", "latin jazz"],
+    "merengue":   ["merengue"],
+    "bachata":    ["bachata"],
+    "cumbia":     ["cumbia", "cumbia villera", "vallenato"],
+    "flamenco":   ["flamenco", "rumba", "copla", "sevillanas", "sevillana", "flamenco pop", "rumba flamenca", "nuevo flamenco"],
+    "pop":        ["pop", "latin pop", "spanish pop", "synthpop", "electropop", "alternative pop",
+                   "bedroom pop", "dance pop", "k-pop", "pop rock", "balada", "ballad"],
+    "rock":       ["rock", "hard rock", "classic rock", "rock en espanol"],
+    "indie":      ["indie", "indie rock", "indie pop"],
+    "punk":       ["punk", "punk rock", "hardcore"],
+    "metal":      ["metal", "heavy metal", "death metal", "thrash metal"],
+    "electronica":["electronic", "electronica", "edm", "house", "deep house", "techno",
+                   "downtempo", "ambient", "drum and bass", "dubstep", "tech house", "phonk",
+                   "trance", "synthwave", "electro", "dance", "garage", "breakbeat"],
+    "clasica":    ["classical", "modern classical", "neoclassical", "contemporary classical",
+                   "piano", "instrumental", "soundtrack", "composer", "cello", "violin", "soprano",
+                   "opera", "orchestral", "score", "lo-fi", "lofi", "chillhop", "lo-fi hip hop", "chill", "relax"],
+    "jazz":       ["jazz", "blues"],
+    "soul":       ["soul", "rnb", "r&b", "neo-soul", "funk"],
+    "reggae":     ["reggae", "dancehall", "ska"],
+    "folk":       ["folk", "country", "singer-songwriter", "cantautor", "acoustic", "trova", "bossa nova",
+                   "tango", "bolero", "mpb"],
+    "afrobeats":  ["afrobeats", "afrobeat"],
+}
+AMPLIOS = {"latin": "latino", "latino": "latino", "world": "latino"}
+SIN_GENERO = "otros"
+DE_TAG = {tag: genero for genero, tags in GENEROS.items() for tag in tags}
+
+
+def genero_de_tags(tags):
+    """El primer tag reconocible; los amplios solo si no hay nada mejor."""
+    limpios = [t.strip().lower() for t in tags if t and t.strip()]
+    for tag in limpios:
+        if tag in DE_TAG:
+            return DE_TAG[tag]
+    for tag in limpios:
+        if tag in AMPLIOS:
+            return AMPLIOS[tag]
+    return SIN_GENERO
+
+
+def genero_de(con, clave_api, artista):
+    """Genero de un artista segun Last.fm, cacheado en tabla propia."""
+    fila = con.execute("SELECT genero FROM generos WHERE artista=?", (artista,)).fetchone()
+    if fila:
+        return fila[0]
+    if not clave_api:
+        return SIN_GENERO          # sin clave: no cachear como "otros" permanente
+    # el nombre va tal cual, con acentos: "Beele" sin tilde cae en otro artista
+    datos = lastfm(con, clave_api, "artist.gettoptags", artist=artista)
+    if isinstance(datos, Fallo):
+        return SIN_GENERO      # sin cachear: se reintenta cuando Last.fm responda
+    tags = (datos.get("toptags") or {}).get("tag") or []
+    genero = genero_de_tags([t.get("name") for t in tags])
+    con.execute("INSERT OR REPLACE INTO generos VALUES(?,?,?)",
+                (artista, genero, int(time.time())))
+    con.commit()
+    return genero
+
+
+def normalizar(nombre):
+    plano = unicodedata.normalize("NFKD", nombre)
+    plano = "".join(c for c in plano if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "", plano.lower())
+
+
+def api_key():
+    """None si aun no hay clave: asi el timer sigue y al menos calcula las novedades."""
+    env_key = os.environ.get("LASTFM_API_KEY", "").strip().strip('"').strip("'")
+    if env_key:
+        return env_key
+    if not CLAVES.exists():
+        return None
+    for linea in CLAVES.read_text().splitlines():
+        if linea.startswith("LASTFM_API_KEY="):
+            return (linea.split("=", 1)[1].strip().strip('"').strip("'")) or None
+    return None
+
+
+def abrir():
+    con = sqlite3.connect(DB)
+    con.executescript("""
+        CREATE TABLE IF NOT EXISTS cache_lastfm(
+            metodo TEXT, clave TEXT, payload TEXT, ts INTEGER,
+            PRIMARY KEY(metodo, clave));
+        CREATE TABLE IF NOT EXISTS novedades(
+            clave    TEXT PRIMARY KEY,   -- artista+album normalizado
+            artista  TEXT NOT NULL,
+            album    TEXT NOT NULL,
+            anio     TEXT,
+            browseid TEXT,
+            portada  TEXT,
+            tipo     TEXT,
+            temas    INTEGER,
+            genero   TEXT,
+            ts       INTEGER);
+        CREATE TABLE IF NOT EXISTS generos(artista TEXT PRIMARY KEY, genero TEXT, ts INTEGER);
+        CREATE TABLE IF NOT EXISTS fotos(artista TEXT PRIMARY KEY, url TEXT, ts INTEGER);
+        CREATE TABLE IF NOT EXISTS escuchas(
+            ts       INTEGER NOT NULL,
+            usuario  TEXT,
+            artistas TEXT NOT NULL,
+            titulo   TEXT NOT NULL,
+            fuente   TEXT
+        );
+    """)
+    # recomendaciones y descartados por usuario (migra las globales a admin)
+    porusuario.asegurar_esquema(con)
+    return con
+
+
+# --- de donde salen las semillas -------------------------------------------------
+
+def semillas(con, usuario=porusuario.ADMIN):
+    """{nombre: peso} del usuario: sus escuchas, sus favoritos y lo mas reproducido en
+    Navidrome. Solo admin completa con la biblioteca si hay poco."""
+    ahora = int(time.time())
+    pesos = {}
+    sql, params = porusuario.filtro_escuchas(con, usuario)
+    for ts, artistas in con.execute(f"SELECT ts, artistas FROM escuchas WHERE {sql}", params):
+        for nombre in artistas.split("•"):
+            nombre = limpiar(nombre)
+            if not nombre:
+                continue
+            peso = 2.0 if ahora - ts < RECIENTE else 1.0
+            pesos[nombre] = pesos.get(nombre, 0) + peso
+    if config.has_navidrome_db(NAVIDROME):
+        nav = sqlite3.connect(NAVIDROME, uri=True)
+        try:
+            origen = dict(porusuario.afinidad_navidrome(nav, usuario))
+            for nombre, peso in semillas_youtube(usuario).items():
+                origen[nombre] = origen.get(nombre, 0) + peso
+            for nombre, peso in origen.items():
+                nombre = limpiar(nombre)
+                if nombre:
+                    pesos[nombre] = pesos.get(nombre, 0) + peso
+            if porusuario.canon(usuario) != porusuario.ADMIN:
+                for nombre, peso in porusuario.afinidad_biblioteca_propia(nav, usuario).items():
+                    nombre = limpiar(nombre)
+                    if nombre:
+                        pesos.setdefault(nombre, peso)
+            if porusuario.canon(usuario) == porusuario.ADMIN and len(pesos) < MAX_SEMILLAS:
+                # la biblioteca tambien es gusto, pero pesa poco: bajado != escuchado
+                # 0.63 ya no guarda album_count en artist: se cuenta por la tabla puente
+                for (nombre,) in nav.execute(
+                        "SELECT a.name FROM artist a JOIN album_artists aa ON aa.artist_id=a.id"
+                        " WHERE a.name<>'' AND a.missing=0"
+                        " GROUP BY a.id ORDER BY COUNT(*) DESC LIMIT ?", (MAX_SEMILLAS * 2,)):
+                    pesos.setdefault(nombre, 0.4)
+        finally:
+            nav.close()
+    mejores = sorted(pesos.items(), key=lambda p: -p[1])[:MAX_SEMILLAS]
+    return dict(mejores)
+
+
+_CACHE_YT = {}
+
+
+def ruta_auth(usuario):
+    """Sesion de YouTube Music del usuario: admin = auth.json; el resto, cuentas/<u>.json
+    (o el antiguo auth-<u>.json)."""
+    u = porusuario.canon(usuario)
+    if u == porusuario.ADMIN:
+        return AUTH_ADMIN
+    for r in (AUTH_ADMIN.parent / "cuentas" / f"{u}.json", AUTH_ADMIN.parent / f"auth-{u}.json"):
+        if r.exists():
+            return r
+    return None
+
+
+def semillas_youtube(usuario, limite=200):
+    """{artista: peso} de la cuenta de YouTube Music del usuario si la tiene conectada:
+    me gusta, artistas suscritos e historial. Sin cuenta o con la sesion caida, {}."""
+    ruta = ruta_auth(usuario)
+    if not ruta or not ruta.exists():
+        return {}
+    clave = porusuario.canon(usuario)
+    if clave in _CACHE_YT:       # una vez por ejecucion: semillas() se llama varias veces
+        return dict(_CACHE_YT[clave])
+    from ytmusicapi import YTMusic
+    pesos = {}
+
+    def sumar(items, peso, tope=6):
+        cuenta = {}
+        for it in items or []:
+            for a in it.get("artists") or ([{"name": it.get("artist")}] if it.get("artist") else []):
+                nombre = limpiar(a.get("name") or "")
+                if nombre:
+                    cuenta[nombre] = min(cuenta.get(nombre, 0) + 1, tope)
+        for nombre, n in cuenta.items():
+            pesos[nombre] = pesos.get(nombre, 0) + peso * n
+
+    try:
+        try:
+            import cuentayt      # sesion de cookies o token OAuth
+            yt = cuentayt.abrir(ruta)
+        except ImportError:
+            yt = YTMusic(str(ruta))
+    except Exception as exc:
+        print(f"  aviso: sesion de YouTube Music de {usuario}: {exc}", file=sys.stderr)
+        return {}
+    for peso, llamada in ((1.0, lambda: (yt.get_liked_songs(limite) or {}).get("tracks")),
+                          (3.0, lambda: yt.get_library_subscriptions(limit=100)),
+                          (0.5, lambda: yt.get_history())):
+        try:
+            sumar(llamada(), peso)
+        except Exception as exc:
+            print(f"  aviso: YouTube Music de {usuario}: {str(exc)[:100]}", file=sys.stderr)
+    _CACHE_YT[clave] = dict(pesos)
+    return pesos
+
+
+def usuarios_a_calcular(con, solo=None):
+    """Usuarios de Navidrome con algo de historial o favoritos (admin siempre)."""
+    if solo:
+        return [porusuario.canon(solo)]
+    todos = {porusuario.ADMIN}
+    if config.has_navidrome_db(NAVIDROME):
+        nav = sqlite3.connect(NAVIDROME, uri=True)
+        try:
+            todos |= {porusuario.canon(u) for u in porusuario.usuarios_navidrome(nav)}
+        finally:
+            nav.close()
+    else:
+        try:
+            for (u,) in con.execute("SELECT DISTINCT usuario FROM escuchas WHERE usuario IS NOT NULL AND usuario<>''"):
+                if porusuario.USUARIO_RE.fullmatch(u):
+                    todos.add(porusuario.canon(u))
+        except sqlite3.Error:
+            pass
+    return [u for u in sorted(todos) if u == porusuario.ADMIN or semillas(con, u)]
+
+
+def en_biblioteca(usuario=None):
+    if not config.has_navidrome_db(NAVIDROME):
+        return set()
+    nav = sqlite3.connect(NAVIDROME, uri=True)
+    try:
+        libs = porusuario.bibliotecas_usuario(nav, usuario) if usuario else []
+        if libs:
+            marcas = ",".join("?" * len(libs))
+            claves = set()
+            for artista, album_artista in nav.execute(
+                    f"SELECT DISTINCT artist, album_artist FROM media_file"
+                    f" WHERE library_id IN ({marcas}) AND missing=0",
+                    tuple(libs)):
+                for texto in (artista, album_artista):
+                    for a in porusuario.partir_artistas(texto):
+                        claves.add(normalizar(a))
+        else:
+            claves = {normalizar(n) for (n,) in nav.execute("SELECT name FROM artist WHERE missing=0")}
+    finally:
+        nav.close()
+    return claves - {""}
+
+
+# --- Last.fm ---------------------------------------------------------------------
+
+class Fallo(dict):
+    """Respuesta vacia por un fallo transitorio de Last.fm (403 "Pro required", red caida...):
+    no es un "no hay datos" y no se debe cachear como si lo fuera."""
+
+
+def lastfm(con, clave_api, metodo, **params):
+    clave = json.dumps(params, sort_keys=True, ensure_ascii=False)
+    fila = con.execute("SELECT payload, ts FROM cache_lastfm WHERE metodo=? AND clave=?",
+                       (metodo, clave)).fetchone()
+    if fila and time.time() - fila[1] < CACHE_DIAS * 86400:
+        return json.loads(fila[0])
+    try:
+        r = requests.get(API, params={**params, "method": metodo, "api_key": clave_api,
+                                      "format": "json", "autocorrect": 1}, timeout=20)
+        r.raise_for_status()
+        datos = r.json()
+    except Exception as exc:
+        msg = str(exc).replace(clave_api, "***") if clave_api else str(exc)
+        print(f"  aviso: {metodo} {params} fallo: {msg}", file=sys.stderr)
+        return json.loads(fila[0]) if fila else Fallo()
+    if "error" in datos:
+        print(f"  aviso: Last.fm dice: {datos.get('message')} ({params})", file=sys.stderr)
+        if datos.get("error") == 6:   # 6 = no existe ese artista; no va a aparecer manana
+            con.execute("INSERT OR REPLACE INTO cache_lastfm VALUES(?,?,?,?)",
+                        (metodo, clave, "{}", int(time.time())))
+            con.commit()
+            return {}
+        return Fallo()      # p.ej. error 33: la clave necesita Last.fm Pro
+    con.execute("INSERT OR REPLACE INTO cache_lastfm VALUES(?,?,?,?)",
+                (metodo, clave, json.dumps(datos, ensure_ascii=False), int(time.time())))
+    con.commit()
+    time.sleep(0.25)   # Last.fm pide no pasar de ~5 peticiones por segundo
+    return datos
+
+
+def fotos_de(con, nombres):
+    """{artista: url} con la foto de cada artista, sacada de YouTube Music y cacheada.
+
+    Solo se acepta la foto si el artista que devuelve la busqueda es el mismo que se
+    pidio: una cara equivocada es peor que no poner ninguna. Las llamadas de red van en
+    hilos, pero la base se toca solo desde el principal (sqlite no es de fiar entre hilos).
+    """
+    guardadas = dict(con.execute("SELECT artista, url FROM fotos"))
+    faltan = [n for n in nombres if n not in guardadas]
+    if faltan:
+        from ytmusicapi import YTMusic
+        auth = AUTH_ADMIN
+        yt = _abrir_yt(auth) if auth.exists() else YTMusic()
+
+        def buscar(nombre):
+            try:
+                res = yt.search(nombre, filter="artists", limit=1)
+                if not res or normalizar(res[0].get("artist") or "") != normalizar(nombre):
+                    return nombre, ""
+                thumbs = res[0].get("thumbnails") or []
+                if not thumbs:
+                    return nombre, ""
+                # en las miniaturas de Google el tamano va tras el ultimo "=", y el
+                # resto es ruta: se corta ahi en vez de buscar el patron por el medio
+                return nombre, thumbs[-1]["url"].split("=")[0] + "=w160-h160-l90-rj"
+            except Exception:
+                return nombre, ""
+
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            nuevas = dict(ex.map(buscar, faltan))
+        ahora = int(time.time())
+        for nombre, url in nuevas.items():
+            con.execute("INSERT OR REPLACE INTO fotos VALUES(?,?,?)", (nombre, url, ahora))
+        con.commit()
+        guardadas.update(nuevas)
+    return guardadas
+
+
+_YT = {}
+
+
+def relacionados_yt(con, nombre):
+    """Artistas relacionados segun YouTube Music, con el formato de Last.fm getsimilar.
+    Reserva para cuando Last.fm no responde (hoy pide Pro para este metodo)."""
+    if len(normalizar(nombre)) < 4:
+        return []
+    clave = json.dumps({"artist": nombre}, ensure_ascii=False)
+    fila = con.execute("SELECT payload, ts FROM cache_lastfm WHERE metodo='yt.related' AND clave=?",
+                       (clave,)).fetchone()
+    if fila:
+        ttl = 86400 if fila[0] == "[]" else CACHE_DIAS * 86400
+        if time.time() - fila[1] < ttl:
+            return json.loads(fila[0])
+    try:
+        if "yt" not in _YT:
+            from ytmusicapi import YTMusic
+            _YT["yt"] = _abrir_yt(AUTH_ADMIN) if AUTH_ADMIN.exists() else YTMusic()
+        yt = _YT["yt"]
+        # solo vale el artista que se llama igual: otro con nombre parecido da relacionados absurdos
+        hallado = [h for h in (yt.search(nombre, filter="artists", limit=3) or [])
+                   if normalizar(h.get("artist") or "") == normalizar(nombre) and h.get("browseId")]
+        if not hallado:
+            lista = []
+        else:
+            rel = (yt.get_artist(hallado[0]["browseId"]).get("related") or {}).get("results") or []
+            lista = [{"name": r.get("title") or "", "match": round(max(0.2, 1 - 0.04 * i), 2),
+                      "url": "https://music.youtube.com/channel/" + (r.get("browseId") or "")}
+                     for i, r in enumerate(rel) if r.get("title")]
+    except Exception as exc:
+        print(f"  aviso: relacionados YT de {nombre}: {str(exc)[:100]}", file=sys.stderr)
+        return fila and json.loads(fila[0]) or []
+    con.execute("INSERT OR REPLACE INTO cache_lastfm VALUES('yt.related',?,?,?)",
+                (clave, json.dumps(lista, ensure_ascii=False), int(time.time())))
+    con.commit()
+    return lista
+
+
+def relacionados_navidrome(nombre):
+    """Artistas similares cacheados por Navidrome (artist.similar_artists) si existen."""
+    if not config.has_navidrome_db(NAVIDROME):
+        return []
+    try:
+        nav = sqlite3.connect(NAVIDROME, uri=True)
+        try:
+            if "similar_artists" not in porusuario.columnas(nav, "artist"):
+                return []
+            fila = nav.execute(
+                "SELECT similar_artists FROM artist"
+                " WHERE lower(name)=? AND similar_artists IS NOT NULL"
+                " AND similar_artists<>'' AND similar_artists<>'[]' LIMIT 1",
+                ((nombre or "").strip().lower(),),
+            ).fetchone()
+        finally:
+            nav.close()
+        if not fila:
+            return []
+        items = json.loads(fila[0])
+        if not isinstance(items, list):
+            return []
+        return [
+            {"name": r["name"].strip(), "match": round(max(0.2, 1 - 0.04 * i), 2), "url": ""}
+            for i, r in enumerate(items)
+            if isinstance(r, dict) and isinstance(r.get("name"), str) and r["name"].strip()
+        ]
+    except (sqlite3.Error, json.JSONDecodeError, ValueError, TypeError):
+        return []
+
+
+def similares(con, solo=None):
+    clave_api = api_key()
+    if not clave_api:
+        print(f"sin clave de Last.fm: pon LASTFM_API_KEY=... en {CLAVES} (chmod 600)",
+              file=sys.stderr)
+        return
+    for usuario in usuarios_a_calcular(con, solo):
+        similares_de(con, clave_api, en_biblioteca(usuario), usuario)
+
+
+def similares_de(con, clave_api, fuera, usuario):
+    descartados = {c for (c,) in con.execute(
+        "SELECT clave FROM descartados WHERE usuario=?", (usuario,))}
+    puntos, motivos, urls, nombres = {}, {}, {}, {}
+    origenes = semillas(con, usuario)
+    print(f"[{usuario}] semillas: {len(origenes)} · biblioteca: {len(fuera)} artistas")
+    if not origenes:
+        return
+    for nombre, peso in origenes.items():
+        if len(normalizar(nombre)) < 4:
+            continue
+        datos = lastfm(con, clave_api, "artist.getsimilar", artist=nombre, limit=40)
+        lista = (datos.get("similarartists") or {}).get("artist", [])
+        if not lista and isinstance(datos, Fallo):
+            lista = relacionados_yt(con, nombre)
+        if not lista:
+            lista = relacionados_navidrome(nombre)
+        for par in lista:
+            candidato = (par.get("name") or "").strip()
+            clave = normalizar(candidato)
+            if not clave or clave in fuera or clave in descartados:
+                continue
+            match = float(par.get("match") or 0)
+            puntos[clave] = puntos.get(clave, 0) + match * peso
+            motivos.setdefault(clave, []).append((match * peso, nombre))
+            urls[clave] = par.get("url") or ""
+            nombres[clave] = candidato
+    mejores = sorted(puntos.items(), key=lambda p: -p[1])[:MAX_RECOMENDACIONES]
+    if not mejores:       # nada que ofrecer (fallo de red o de Last.fm): no se borra lo que habia
+        print(f"[{usuario}] sin candidatos: se conservan las recomendaciones anteriores")
+        return
+    ahora = int(time.time())
+    caras = fotos_de(con, [nombres.get(c, c) for c, _ in mejores])
+    con.execute("DELETE FROM recomendaciones WHERE usuario=?", (usuario,))
+    for clave, score in mejores:
+        porque = [n for _, n in sorted(motivos[clave], reverse=True)[:2]]
+        nombre = nombres.get(clave, clave)
+        con.execute("INSERT OR REPLACE INTO recomendaciones"
+                    "(usuario,clave,nombre,score,motivo,portada,url,genero,ts)"
+                    " VALUES(?,?,?,?,?,?,?,?,?)",
+                    (usuario, clave, nombre, round(score, 4),
+                     "porque escuchas " + " y ".join(porque), caras.get(nombre, ""),
+                     urls.get(clave, ""), genero_de(con, clave_api, nombre), ahora))
+    con.commit()
+    print(f"[{usuario}] recomendaciones: {len(mejores)}")
+    for clave, score in mejores[:10]:
+        print(f"  {score:6.2f}  {nombres.get(clave, clave)}")
+
+
+# --- novedades de los que ya escucha ---------------------------------------------
+
+def semillas_novedades(con):
+    """Las novedades son globales (una tabla): se buscan los 20 artistas principales de cada
+    usuario, intercalados, para que nadie se quede sin lo suyo. El orden por usuario se
+    aplica luego al servirlas."""
+    listas = [list(semillas(con, u))[:20] for u in usuarios_a_calcular(con)]
+    vistos, salida = set(), []
+    for i in range(max((len(l) for l in listas), default=0)):
+        for l in listas:
+            if i < len(l) and normalizar(l[i]) not in vistos:
+                vistos.add(normalizar(l[i]))
+                salida.append(l[i])
+    return salida
+
+
+def novedades(con):
+    from ytmusicapi import YTMusic
+    clave_api = api_key()   # solo para los generos: sin clave, todo cae en "otros"
+    auth = AUTH_ADMIN
+    yt = _abrir_yt(auth) if auth.exists() else YTMusic()
+    ya = set()
+    if config.has_navidrome_db(NAVIDROME):
+        nav = sqlite3.connect(NAVIDROME, uri=True)
+        ya = {normalizar(a) + "|" + normalizar(b)
+              for a, b in nav.execute("SELECT album_artist, name FROM album")}
+        # un sencillo bajado acaba en el album "Sencillos": por nombre de album no se le
+        # reconoce y volveria a salir como novedad en cada vuelta
+        ya |= {normalizar(a) + "|" + normalizar(b)
+               for a, b in nav.execute("SELECT artist, title FROM media_file WHERE missing=0")}
+        nav.close()
+    ahora = int(time.time())
+    corte = time.localtime().tm_year - 1
+    nuevas = []
+    fallos = 0
+    for nombre in semillas_novedades(con):
+        try:
+            resultado = yt.search(nombre, filter="artists", limit=1)
+            if not resultado:
+                continue
+            artista = yt.get_artist(resultado[0]["browseId"])
+        except Exception as exc:
+            fallos += 1
+            print(f"  aviso: {nombre}: {exc}", file=sys.stderr)
+            continue
+        # los albumes van antes que los singles, y se corta por artista: un artista
+        # activo saca 15 singles al ano y ahogaria la lista de los demas
+        candidatos = []
+        for tipo in ("albums", "singles"):
+            for album in ((artista.get(tipo) or {}).get("results") or []):
+                anio = str(album.get("year") or "")
+                titulo = (album.get("title") or "").strip()
+                if not titulo or not anio.isdigit() or int(anio) < corte:
+                    continue
+                clave = normalizar(nombre) + "|" + normalizar(titulo)
+                if clave in ya:
+                    continue
+                portada = ""
+                thumbs = album.get("thumbnails") or []
+                if thumbs:
+                    portada = re.sub(r"=w\d+-h\d+", "=w160-h160", thumbs[-1]["url"])
+                candidatos.append((clave, nombre, titulo, anio,
+                                   album.get("browseId") or "", portada,
+                                   "album" if tipo == "albums" else "single"))
+        # la seccion "singles" de YouTube Music no significa un solo tema: hay que
+        # contar los del release para saber si es una cancion o un disco
+        elegidos = candidatos[:POR_ARTISTA]
+        def cuantos(fila):
+            try:
+                return len(yt.get_album(fila[4]).get("tracks") or [])
+            except Exception:
+                return 0
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            cuentas = list(ex.map(cuantos, elegidos))
+        genero = genero_de(con, clave_api, nombre)
+        for fila, temas in zip(elegidos, cuentas):
+            tipo = "cancion" if temas == 1 else "album"
+            nuevas.append((*fila[:6], tipo, temas or None, genero, ahora))
+    if nuevas or fallos == 0:
+        con.execute("DELETE FROM novedades")
+        if nuevas:
+            con.executemany("INSERT OR REPLACE INTO novedades VALUES(?,?,?,?,?,?,?,?,?,?)", nuevas)
+        con.commit()
+    else:
+        print("  aviso: se conservan las novedades previas por fallos al consultar YouTube Music", file=sys.stderr)
+    print(f"novedades sin bajar: {len(nuevas)}")
+
+
+def generos_biblioteca(con):
+    """Clasifica por genero al artista principal de cada tema de la biblioteca
+    (lo usa /api/mixup de musiquita para mezclar solo generos parecidos)."""
+    clave_api = api_key()
+    if not config.has_navidrome_db(NAVIDROME):
+        print("generos: requiere acceso local a navidrome.db (MUSIKITA_NAVIDROME_DB)")
+        return
+    nav = sqlite3.connect(NAVIDROME, uri=True)
+    artistas = {limpiar(a.split(" \u2022 ")[0]) for (a,) in
+                nav.execute("SELECT artist FROM media_file WHERE missing=0") if a}
+    nav.close()
+    nuevos = 0
+    for a in sorted(artistas):
+        if not con.execute("SELECT 1 FROM generos WHERE artista=?", (a,)).fetchone():
+            genero_de(con, clave_api, a)
+            nuevos += 1
+    print(f"generos: {len(artistas)} artistas en la biblioteca, {nuevos} clasificados ahora")
+
+
+def main():
+    orden = sys.argv[1] if len(sys.argv) > 1 else "todo"
+    con = abrir()
+    solo = sys.argv[2] if len(sys.argv) > 2 and orden in ("similares", "todo") else None
+    if solo and not porusuario.USUARIO_RE.fullmatch(solo):
+        sys.exit("usuario no valido")
+    if orden in ("similares", "todo"):
+        similares(con, solo)
+    if orden in ("novedades", "todo"):
+        novedades(con)    # siempre global: la tabla no es por usuario
+    if orden in ("generos", "todo"):
+        generos_biblioteca(con)
+    if orden not in ("similares", "novedades", "generos", "todo"):
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

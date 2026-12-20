@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Da genero a los artistas de la biblioteca que Last.fm deja en "otros".
+
+  ytm-generos             clasifica (tabla generos de escuchas.db)
+  ytm-generos --escribir  ademas escribe el tag GENRE en los ficheros sin genero
+
+Para cada artista sin genero vota con lo que haya:
+  +3  tags de Last.fm de sus canciones (track.gettoptags)
+  +2  colaboradores de la biblioteca ("A • B") que si tienen genero
+  +1  artistas relacionados en YouTube Music
+  +1  artistas similares en Last.fm
+Gana el genero con mas puntos si llega a 2. Los "otros" se reintentan cada 14 dias.
+"""
+import collections
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+_REPO_DIR = Path(__file__).resolve().parent.parent
+if str(_REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(_REPO_DIR))
+import config  # noqa: E402
+
+_l = importlib.machinery.SourceFileLoader("rec", str(Path(__file__).resolve().parent / "ytm-recomendar"))
+_s = importlib.util.spec_from_loader("rec", _l)
+rec = importlib.util.module_from_spec(_s)
+_l.exec_module(rec)
+
+NAV_RW = config.NAVIDROME_DB_PATH
+MUSICA = config.MUSIC_DIR
+LOG_TAGS = config.STATE_DIR / "generos-escritos.tsv"
+REINTENTO = 14 * 86400
+ETIQUETA = {   # como se escribe en el fichero
+    "rap": "Hip-Hop", "trap": "Trap", "reggaeton": "Reggaeton", "salsa": "Salsa",
+    "merengue": "Merengue", "bachata": "Bachata", "cumbia": "Cumbia", "flamenco": "Flamenco",
+    "pop": "Pop", "rock": "Rock", "indie": "Indie", "punk": "Punk", "metal": "Metal",
+    "electronica": "Electronic", "clasica": "Classical", "jazz": "Jazz", "soul": "Soul",
+    "reggae": "Reggae", "folk": "Folk", "afrobeats": "Afrobeats", "latino": "Latin",
+}
+
+
+def principal(a):
+    return rec.limpiar((a or "").split(" • ")[0])
+
+
+def _cargar_fijos():
+    ruta = config.CONFIG_DIR / "generos_fijos.json"
+    if not ruta.is_file():
+        return {}
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+FIJOS = _cargar_fijos()
+
+
+def genero_cache(con, a):
+    if a in FIJOS:
+        return FIJOS[a]
+    f = con.execute("SELECT genero FROM generos WHERE artista=?", (a,)).fetchone()
+    return f[0] if f else None
+
+
+def genero_nombre(con, clave, a):
+    """Genero de un artista cualquiera (relacionado/similar): cache o Last.fm."""
+    g = genero_cache(con, a)
+    if g is None and clave:
+        g = rec.genero_de(con, clave, a)
+    return g if g and g != rec.SIN_GENERO else None
+
+
+def yt_relacionados(a):
+    try:
+        yt = yt_relacionados.cli = getattr(yt_relacionados, "cli", None) or __import__("ytmusicapi").YTMusic()
+        r = yt.search(a, filter="artists", limit=1)
+        if not r or rec.normalizar(r[0].get("artist", "")) != rec.normalizar(a):
+            return []
+        ficha = yt.get_artist(r[0]["browseId"])
+        return [x.get("title") for x in (ficha.get("related") or {}).get("results", []) if x.get("title")]
+    except Exception as exc:
+        print(f"  aviso YT {a}: {exc}", file=sys.stderr)
+        return []
+
+
+NOMBRE_TRANQUILA = ("lofi", "lo fi", "lo-fi", "chill", "beats", "frequency", "relax", "sleep",
+                    "study", "calma", "healing", "meditation", "piano")
+
+
+def yt_radio(a, titulo):
+    """Artistas de la radio de YouTube Music que sale de un tema suyo."""
+    try:
+        yt = yt_relacionados.cli = getattr(yt_relacionados, "cli", None) or __import__("ytmusicapi").YTMusic()
+        r = yt.search(f"{titulo} {a}", filter="songs", limit=1)
+        if not r or not r[0].get("videoId"):
+            return []
+        wp = yt.get_watch_playlist(videoId=r[0]["videoId"], radio=True, limit=25)
+        out = []
+        for t in (wp.get("tracks") or [])[1:]:
+            for ar in t.get("artists") or []:
+                n = ar.get("name")
+                if n and rec.normalizar(n) != rec.normalizar(a):
+                    out.append(n)
+                    break
+        return out
+    except Exception as exc:
+        print(f"  aviso YT radio {a}: {exc}", file=sys.stderr)
+        return []
+
+
+def main():
+    if not config.has_navidrome_db(rec.NAVIDROME):
+        print("ytm-generos requiere acceso local a navidrome.db (MUSIKITA_NAVIDROME_DB).", file=sys.stderr)
+        return
+    escribir = "--escribir" in sys.argv
+    con = rec.abrir()
+    clave = rec.api_key()
+    nav = sqlite3.connect(rec.NAVIDROME, uri=True)
+    temas = nav.execute("SELECT artist, title FROM media_file WHERE missing=0").fetchall()
+    nav.close()
+    por_artista = collections.defaultdict(list)
+    colabs = collections.defaultdict(set)
+    for artista, titulo in temas:
+        nombres = [rec.limpiar(x) for x in (artista or "").split(" • ") if x.strip()]
+        if not nombres:
+            continue
+        por_artista[nombres[0]].append(titulo)
+        for n in nombres:
+            colabs[n].update(set(nombres) - {n})
+
+    # 1) primero con los tags ya cacheados y el diccionario ampliado
+    ahora = int(time.time())
+    otros = [a for a in por_artista
+             if genero_cache(con, a) in (None, rec.SIN_GENERO)]
+    for a in otros:
+        con.execute("DELETE FROM generos WHERE artista=?", (a,))
+        rec.genero_de(con, clave, a)
+    otros = [a for a in otros if genero_cache(con, a) == rec.SIN_GENERO]
+    print(f"sin genero tras Last.fm: {len(otros)}")
+
+    # 2) votacion
+    resueltos = 0
+    for a in sorted(otros):
+        votos = collections.Counter()
+        fuentes = collections.defaultdict(list)
+        for t in por_artista[a][:3]:
+            d = rec.lastfm(con, clave, "track.gettoptags", artist=a, track=t) if clave else {}
+            g = rec.genero_de_tags([x.get("name") for x in ((d.get("toptags") or {}).get("tag") or [])])
+            if g != rec.SIN_GENERO:
+                votos[g] += 3; fuentes[g].append("tema")
+        for c in colabs.get(a, ()):
+            g = genero_cache(con, c)
+            if g and g != rec.SIN_GENERO:
+                votos[g] += 2; fuentes[g].append(c)
+        if not votos or votos.most_common(1)[0][1] < 3:
+            for r in yt_relacionados(a)[:8]:
+                g = genero_nombre(con, clave, r)
+                if g:
+                    votos[g] += 1; fuentes[g].append("yt:" + r)
+        if not votos or votos.most_common(1)[0][1] < 3:
+            d = rec.lastfm(con, clave, "artist.getsimilar", artist=a, limit=8) if clave else {}
+            for s in ((d.get("similarartists") or {}).get("artist") or [])[:8]:
+                g = genero_nombre(con, clave, s.get("name"))
+                if g:
+                    votos[g] += 1; fuentes[g].append("fm:" + s.get("name"))
+        if not votos or votos.most_common(1)[0][1] < 3:
+            # radio de un tema suyo: solo artistas ya conocidos (cache), sin pedir mas a Last.fm
+            for t in por_artista[a][:2]:
+                for r in yt_radio(a, t):
+                    g = genero_cache(con, r) or genero_cache(con, rec.limpiar(r))
+                    if g and g != rec.SIN_GENERO:
+                        votos[g] += 1; fuentes[g].append("radio:" + r)
+        if (not votos or votos.most_common(1)[0][1] < 2) and any(k in a.lower() for k in NOMBRE_TRANQUILA):
+            votos["clasica"] += 2; fuentes["clasica"].append("nombre")
+        if votos and votos.most_common(1)[0][1] >= 2:
+            g, pts = votos.most_common(1)[0]
+            con.execute("INSERT OR REPLACE INTO generos VALUES(?,?,?)", (a, g, ahora))
+            con.commit()
+            resueltos += 1
+            print(f"  {a}: {g} ({pts} pts: {', '.join(fuentes[g][:4])})")
+        else:
+            print(f"  {a}: sin datos")
+    print(f"resueltos por votacion: {resueltos} de {len(otros)}")
+
+    if escribir:
+        escribir_tags(con)
+
+
+def escribir_tags(con):
+    """GENRE en los ficheros que no tienen; Navidrome lo recoge en su escaneo horario."""
+    import mutagen
+    from mutagen.id3 import TCON
+    generos = dict(con.execute("SELECT artista, genero FROM generos"))
+    nav = sqlite3.connect(rec.NAVIDROME, uri=True)
+    filas = nav.execute("SELECT path, artist FROM media_file WHERE missing=0").fetchall()
+    nav.close()
+    hechos = 0
+    with LOG_TAGS.open("a") as log:
+        for ruta, artista in filas:
+            g = generos.get(principal(artista))
+            if not g or g == rec.SIN_GENERO:
+                continue
+            f = MUSICA / ruta
+            try:
+                m = mutagen.File(f)
+                if m is None:
+                    continue
+                if f.suffix == ".mp3":
+                    if m.tags is None:
+                        m.add_tags()
+                    if m.tags.getall("TCON"):
+                        continue
+                    m.tags.add(TCON(encoding=3, text=[ETIQUETA[g]]))
+                elif f.suffix == ".m4a":
+                    if m.tags is None:
+                        m.add_tags()
+                    if m.tags.get("\xa9gen"):
+                        continue
+                    m.tags["\xa9gen"] = [ETIQUETA[g]]
+                else:   # opus/ogg/flac: Vorbis comments
+                    if m.tags is None:
+                        m.add_tags()
+                    if m.tags.get("genre"):
+                        continue
+                    m.tags["genre"] = [ETIQUETA[g]]
+                m.save()
+                log.write(f"{ruta}\t{ETIQUETA[g]}\n")
+                hechos += 1
+                try:
+                    os.utime(f.parent, None)
+                except OSError:
+                    pass
+            except Exception as exc:
+                print(f"  aviso tag {ruta}: {exc}", file=sys.stderr)
+    print(f"tags GENRE escritos: {hechos} (lista en {LOG_TAGS})")
+
+
+if __name__ == "__main__":
+    main()

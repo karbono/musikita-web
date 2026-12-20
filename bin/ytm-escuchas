@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Cosecha lo que suena en Navidrome leyendo su journal, y lo guarda en escuchas.db.
+
+Algunos clientes Subsonic no envían scrobble de submission, así que el historial puede
+complementarse desde las líneas "Now Playing" y "Streaming file" del log de systemd.
+En despliegues Docker o con otros servidores OpenSubsonic, web.py registra los scrobbles
+directamente desde /rest/scrobble.view.
+"""
+import json
+import re
+import sqlite3
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+_REPO_DIR = str(Path(__file__).resolve().parent.parent)
+if _REPO_DIR not in sys.path:
+    sys.path.insert(0, _REPO_DIR)
+import config  # noqa: E402
+
+DB = config.STATE_DIR / "escuchas.db"
+UNIDAD = config.NAVIDROME_SYSTEMD_UNIT
+PRIMERA_VEZ = "30 days ago"   # cuanto mirar hacia atras la primera vez
+VENTANA = 600                 # segundos: mismo tema dos veces dentro = una sola escucha
+
+CAMPO = r'{}="((?:[^"\\]|\\.)*)"'
+RE_MSG = re.compile(CAMPO.format("msg"))
+RE_ARTISTA = re.compile(CAMPO.format("artist"))
+RE_TITULO = re.compile(CAMPO.format("title"))
+RE_USUARIO = re.compile(r"\buser=(\S+)")
+INTERESAN = {"Now Playing": "nowplaying", "Streaming file": "stream"}
+
+
+def normalizar(nombre):
+    """Clave para comparar nombres: sin acentos, sin puntuacion, en minusculas."""
+    plano = unicodedata.normalize("NFKD", nombre)
+    plano = "".join(c for c in plano if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "", plano.lower())
+
+
+def abrir():
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(DB)
+    con.executescript("""
+        CREATE TABLE IF NOT EXISTS escuchas(
+            ts       INTEGER NOT NULL,
+            usuario  TEXT,
+            artistas TEXT NOT NULL,   -- tal cual viene: "A • B • C"
+            titulo   TEXT NOT NULL,
+            fuente   TEXT
+        );
+        CREATE INDEX IF NOT EXISTS escuchas_ts ON escuchas(ts);
+        CREATE TABLE IF NOT EXISTS estado(clave TEXT PRIMARY KEY, valor TEXT);
+        CREATE TABLE IF NOT EXISTS descartados(clave TEXT PRIMARY KEY, nombre TEXT, ts INTEGER);
+    """)
+    return con
+
+
+def cursor_guardado(con):
+    fila = con.execute("SELECT valor FROM estado WHERE clave='cursor'").fetchone()
+    return fila[0] if fila else None
+
+
+def lineas_journal(cursor):
+    cmd = ["journalctl", "-u", UNIDAD, "--no-pager", "-o", "json",
+           "--output-fields=MESSAGE"]
+    cmd += ["--after-cursor", cursor] if cursor else ["--since", PRIMERA_VEZ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        sys.exit(f"journalctl fallo: {proc.stderr.strip()[:200]}")
+    for linea in proc.stdout.splitlines():
+        try:
+            yield json.loads(linea)
+        except json.JSONDecodeError:
+            continue
+
+
+def reciente(con, usuario, artistas, titulo, ts):
+    """True si ese mismo tema ya se anoto hace menos de VENTANA segundos."""
+    fila = con.execute(
+        "SELECT 1 FROM escuchas WHERE usuario IS ? AND artistas=? AND titulo=?"
+        " AND ts > ? LIMIT 1", (usuario, artistas, titulo, ts - VENTANA)).fetchone()
+    return fila is not None
+
+
+def main():
+    con = abrir()
+    cursor = cursor_guardado(con)
+    ultimo, nuevos, vistos = cursor, 0, 0
+    for entrada in lineas_journal(cursor):
+        ultimo = entrada.get("__CURSOR") or ultimo
+        mensaje = entrada.get("MESSAGE") or ""
+        if isinstance(mensaje, list):   # journald devuelve lista si el campo es binario
+            continue
+        msg = RE_MSG.search(mensaje)
+        if not msg or msg.group(1) not in INTERESAN:
+            continue
+        artista = RE_ARTISTA.search(mensaje)
+        titulo = RE_TITULO.search(mensaje)
+        if not artista or not titulo:
+            continue
+        vistos += 1
+        ts = int(entrada.get("__REALTIME_TIMESTAMP", "0")) // 1_000_000
+        usuario = RE_USUARIO.search(mensaje)
+        usuario = usuario.group(1) if usuario else None
+        datos = (usuario, artista.group(1), titulo.group(1))
+        if reciente(con, *datos, ts):
+            continue
+        con.execute("INSERT INTO escuchas(ts,usuario,artistas,titulo,fuente) VALUES(?,?,?,?,?)",
+                    (ts, *datos, INTERESAN[msg.group(1)]))
+        nuevos += 1
+    if ultimo and ultimo != cursor:
+        con.execute("INSERT OR REPLACE INTO estado VALUES('cursor',?)", (ultimo,))
+    con.commit()
+    total = con.execute("SELECT COUNT(*) FROM escuchas").fetchone()[0]
+    print(f"lineas con tema: {vistos} · escuchas nuevas: {nuevos} · total: {total}")
+
+
+if __name__ == "__main__":
+    main()
