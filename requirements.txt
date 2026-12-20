@@ -1,0 +1,8 @@
+Flask>=3.1,<4
+waitress>=3.0,<4
+requests>=2.31,<3
+mutagen>=1.47,<2
+ytmusicapi>=1.10,<2
+yt-dlp>=2025.1
+shazamio>=0.8,<1
+tzdata>=2024.1
