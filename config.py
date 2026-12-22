@@ -169,6 +169,9 @@ MUSIC_ROOT = Path(env("MUSIKITA_MUSIC_ROOT", default="/music"))
 MUSIC_DIR = Path(env("MUSIKITA_MUSIC_DIR", default=str(MUSIC_ROOT)))
 TRASH_DIR = Path(env("MUSIKITA_TRASH_DIR", default=str(MUSIC_ROOT / ".papelera")))
 STAGING_DIR = Path(env("MUSIKITA_STAGING_DIR", default=str(MUSIC_ROOT / ".ytm-staging")))
+# Videoclips ya vistos. Vacío = no se guardan. La carpeta tiene que existir.
+VIDEO_CACHE_DIR = env("MUSIKITA_VIDEO_CACHE_DIR", default="").strip()
+VIDEO_CACHE_GB = _parse_int(env("MUSIKITA_VIDEO_CACHE_GB", default="20"), 20)
 
 SUBSONIC_URL = env("MUSIKITA_SUBSONIC_URL", "NAVIDROME_URL", default="http://127.0.0.1:4533").rstrip("/")
 NAVIDROME_DB_PATH = _default_navidrome_db()

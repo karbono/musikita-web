@@ -30,6 +30,7 @@ from ytmusicapi import YTMusic
 import config
 import videoclip
 
+import cache_video
 import web_session
 import catalogo
 import fiesta
@@ -1751,6 +1752,10 @@ def ver(video_id):
         return jsonify({"error": "alto no valido"}), 400
     if not videoclips().conocido(video_id):
         return jsonify({"error": "video desconocido"}), 404
+    clave = (codec, alto, video_id)
+    guardado = cache_videos.abrir(clave)
+    if guardado:
+        return servir_guardado(*guardado)
     try:
         url = url_de_video(video_id, codec, alto)
     except Exception as exc:
@@ -1760,7 +1765,54 @@ def ver(video_id):
         with audio_lock:
             urls_video.pop((codec, alto, video_id), None)
         return url_de_video(video_id, codec, alto)
-    return puente_googlevideo(url, renovar)
+    resp = puente_googlevideo(url, renovar)
+    if getattr(resp, "status_code", 0) in (200, 206):      # los errores llegan como (json, 502)
+        cache_videos.guardar(clave, lambda: bajar_video(clave, renovar))
+    return resp
+
+
+cache_videos = cache_video.CacheVideo(config.VIDEO_CACHE_DIR, config.VIDEO_CACHE_GB * cache_video.GB)
+
+
+def bajar_video(clave, renovar):
+    """(tipo, total, trozos) del vídeo entero, para guardarlo."""
+    codec, alto, video_id = clave
+    url = url_de_video(video_id, codec, alto)
+    fin = TROZO_PUENTE - 1
+    primera = requests.get(url, headers={"Range": f"bytes=0-{fin}"}, stream=True, timeout=(5, 15))
+    entrega = re.fullmatch(r"bytes 0-\d+/(\d+)", primera.headers.get("Content-Range") or "")
+    if primera.status_code != 206 or not entrega:
+        primera.close()
+        raise RuntimeError(f"HTTP {primera.status_code}")
+    total = int(entrega[1])
+    return (primera.headers.get("Content-Type"), total,
+            _fluir_por_trozos(url, primera, 0, total - 1, total, renovar))
+
+
+def servir_guardado(f, total, tipo):
+    """Fichero de la caché, con rangos (el navegador salta al punto del tema)."""
+    rango = request.headers.get("Range")
+    pedido = re.fullmatch(r"bytes=(\d+)-(\d*)", rango or "")
+    ini, fin = (int(pedido[1]), int(pedido[2] or total - 1)) if pedido else (0, total - 1)
+    fin = min(fin, total - 1)
+    cabeceras = {"Content-Type": tipo, "Accept-Ranges": "bytes", "Cache-Control": "no-store"}
+    if ini > fin:
+        f.close()
+        return Response(status=416, headers={**cabeceras, "Content-Range": f"bytes */{total}"})
+
+    def leer():
+        queda = fin - ini + 1
+        with f:
+            f.seek(ini)
+            while queda > 0 and (datos := f.read(min(256 * 1024, queda))):
+                queda -= len(datos)
+                yield datos
+    cabeceras["Content-Length"] = str(fin - ini + 1)
+    if pedido:
+        cabeceras["Content-Range"] = f"bytes {ini}-{fin}/{total}"
+    resp = Response(leer(), status=206 if pedido else 200, headers=cabeceras)
+    resp.call_on_close(f.close)
+    return resp
 
 
 # --- Videoclips: buscar el vídeo oficial y su desfase (ver videoclip.py) ---
@@ -1904,6 +1956,8 @@ _calentando = set()
 def calentar_video(video_id, codec, alto):
     """Resuelve en segundo plano la URL del vídeo si no está ya en caché."""
     clave = (codec, alto, video_id)
+    if cache_videos.tiene(clave):
+        return
     with audio_lock:
         guardada = urls_video.get(clave)
         if _vigente(guardada) or clave in _calentando or len(_calentando) >= 4:

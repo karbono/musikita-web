@@ -51,7 +51,7 @@
 - **SPA moderna (PWA)** con modo oscuro, atmósfera visual dinámica por portada/gustos, cola persistente, atajos de teclado y sincronización entre dispositivos.
 - **Compatibilidad OpenSubsonic + extras para Navidrome**: proxy unificado en `/rest/*` sin problemas de CORS y con autenticación estricta mediante cookie de sesión `HttpOnly` + `SameSite=Strict`.
 - **Letras sincronizadas**: combina YouTube Music, letras incrustadas/Subsonic y LRCLIB con caché SQLite local y alineación de tiempos.
-- **Videoclips sincronizados**: busca el videoclip oficial y calcula el desfase de audio mediante envolvente acústica.
+- **Videoclips sincronizados**: busca el videoclip oficial y calcula el desfase de audio mediante envolvente acústica. Opcionalmente guarda en disco los ya vistos (`MUSIKITA_VIDEO_CACHE_DIR`, límite `MUSIKITA_VIDEO_CACHE_GB`).
 - **Importación y herramientas CLI (`bin/ytm-*`)**: `ytm-import` (álbumes, temas, listas, CSV, Spotify/Deezer, suscripciones, ReplayGain, letras), `ytm-recomendar` (similares y novedades con Last.fm), `ytm-generos`, `ytm-escuchas` y `ytm-avisos`.
 - **Modo Fiesta**: salas efímeras con QR para que los invitados propongan y voten canciones sin acceder a tu cuenta.
 - **Despliegue flexible**: tanto **Docker Compose** (con o sin Navidrome incluido) como **instalación nativa con `install.sh` + systemd**.
