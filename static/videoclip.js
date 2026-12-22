@@ -6,8 +6,8 @@ import { apiJson, conAuth } from "./api.js";
 import * as player from "./player.js";
 
 const PREF = "musikita_np_media";          // "cover" | "video"
-const SONDEO_MS = 4000;                     // reintento mientras el servidor calcula
-const SONDEO_MAX = 20;
+const SONDEO_MS = 1500;                     // el servidor calcula en segundo plano
+const SONDEO_MAX = 60;
 const TEXTOS = {
   pendiente: "Buscando el videoclip…",
   sin_video: "Este tema no tiene videoclip",
@@ -228,7 +228,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
   // Decide qué se ve y sincroniza. Se llama cada 250 ms y en los eventos del audio.
   function tick() {
     const quiere = modo === "video" && visible();
-    if (quiere && diferido && temaId && !remoto) void pedir();
+    if (!document.hidden && diferido && temaId && !remoto) void pedir();
     btnPropio?.classList.toggle("hidden", !(modo === "video" && info?.estado === "no_coincide" && info.video));
     if (!quiere) {
       mostrarVideo(false);
@@ -274,7 +274,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
   const precargados = new Set();
   function precargarSiguiente() {
     const st = player.state;
-    if (remoto || modo !== "video" || !visible() || limiteRed(navigator.connection) < 720) return;
+    if (remoto || modo !== "video" || document.hidden || limiteRed(navigator.connection) < 720) return;
     const t = st.queue?.[st.index + 1];
     const id = t && t.id && !t.isPreview ? String(t.id) : null;
     const clave = `${id}|${codecs[codecIdx]}|${altoActual()}`;   // otro formato: se vuelve a precargar
@@ -289,7 +289,8 @@ export function initVideoclip({ toast = () => {} } = {}) {
     clearTimeout(sondeoTimer);
     const id = temaId;
     if (!id || modo !== "video" || remoto) return;
-    diferido = !visible();
+    // Prepara con la vista cerrada; espera si toda la pestaña está en segundo plano.
+    diferido = document.hidden;
     if (diferido) return;
     try {
       const r = await apiJson(urlInfo(id));
@@ -324,7 +325,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     tick();
   }
 
-  player.subscribe((st) => {
+  const onPlayerChange = (st) => {
     const eraRemoto = remoto;
     remoto = Boolean(st.remote);
     const t = st.queue?.[st.index];
@@ -332,7 +333,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
     // de mando a local con el mismo tema: en remoto no se pidió nada, hay que pedirlo ahora
     if (eraRemoto && !remoto && id === temaId && !info && modo === "video") pedir();
     cambiarTema(id);
-  });
+  };
+  player.subscribe(onPlayerChange);
+  onPlayerChange(player.state);
 
   for (const b of botones) {
     b.addEventListener("click", () => {

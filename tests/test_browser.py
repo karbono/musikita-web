@@ -383,6 +383,43 @@ def test_coherencia_genero_del_tema_entre_cifras_sesion_y_catalogo(client, db):
         assert data["items"][0]["genre"] == "electronica"
 
 
+def test_catalogo_y_sesion_admiten_varios_generos(client, db):
+    view = login(client)
+    for target in ("catalogo", "sesion"):
+        def ids(query):
+            return {x["id"] for x in call(client, f"/api/web/{target}?mk={view}&{query}").json["items"]}
+        assert ids("genre=rock") == {"a"}
+        assert ids("genre=Rock&genre=pop&genre=rock") == {"a", "b"}
+        assert ids("genre=pop&genre=inventado") == {"b"}
+        assert ids("genre=") == {"a", "b"}
+    meta = call(client, f"/api/web/catalogo?mk={view}&limit=1").json
+    assert meta["genreCounts"] == {"pop": 1, "rock": 1}
+
+
+def test_sesion_reparte_el_tiempo_entre_generos():
+    def song(genre, i, plays=1):
+        return dict(id=f"{genre}{i}", title=f"T{i}", artist=f"{genre} {i % 9}", duration=200,
+                    plays=plays, starred=False, bpm=0, genre=genre)
+
+    def session(query, songs):
+        with web.app.test_request_context("/?" + query):
+            items = web.catalogo.mix(list(songs), set())["items"]
+        assert len({s["id"] for s in items}) == len(items)
+        return [s["genre"] for s in items]
+
+    library = [song("rap", i) for i in range(700)] + [song("rock", i) for i in range(60)]
+    both = "minutes=60&genre=rap&genre=rock"
+    # Ni el tamaño, ni el ambiente, ni el descubrimiento dejan fuera a un género.
+    for extra in ("", "&mood=calma", "&discovery=100", "&discovery=0"):
+        got = session(both + extra, library)
+        assert len(got) == 18 and got.count("rap") == got.count("rock") == 9
+    fresh = [song("rap", i, 0) for i in range(700)] + [song("rock", i) for i in range(60)]
+    assert session(both + "&discovery=100", fresh).count("rock") == 9
+    # Al agotarse un género pequeño, el resto completa la duración.
+    got = session(both, library[:700] + library[700:703])
+    assert got.count("rock") == 3 and len(got) == 18
+
+
 def test_mezcla_web_resuelta_en_una_peticion(client, db, monkeypatch):
     view = login(client)
     monkeypatch.setattr(web, "MIN_TEMAS_FAMILIA", 1)

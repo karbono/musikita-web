@@ -2,6 +2,7 @@ import { recapPages } from "./insights.js";
 import { apiJson, userKey } from "./api.js";
 import * as player from "./player.js";
 import { filterFields } from "./library.js";
+import { saveHistoryEntry } from "./listening.js";
 import { icon, esc, options, retry, read, write } from "./widgets.js";
 
 const key = () => userKey("mk-smart");
@@ -64,7 +65,7 @@ export async function smartForm(ui, settings = {}, meta = {}) {
   }));
 }
 
-function drawSelection(ui, root, songs, label) {
+function drawSelection(ui, root, songs, { label, detail, saveAs } = {}) {
   if (!songs.length) {
     root.innerHTML = `<div class="empty-state">Aún no hay canciones que cumplan estas reglas.</div>`;
     return;
@@ -75,10 +76,14 @@ function drawSelection(ui, root, songs, label) {
     <div class="row gap-xs wrap">
       <button id="sel-play" class="btn-primary">${icon("play",15)} Reproducir</button>
       <button id="sel-add" class="btn-sm">${icon("queue",17)} A la cola</button>
+      ${saveAs ? `<button id="sel-save" class="btn-sm">${icon("playlist",17)} Guardar lista</button>` : ""}
     </div></div>
+    ${detail ? `<p class="muted small session-detail">${esc(detail)}</p>` : ""}
     <div class="list"></div>`;
   root.querySelector("#sel-play").onclick = () => player.playQueue(songs);
   root.querySelector("#sel-add").onclick = () => player.addManyToQueue(songs);
+  const save = root.querySelector("#sel-save");
+  if (save) save.onclick = () => saveHistoryEntry(ui,{ name:saveAs, index:0, tracks:songs },save);
   ui.mountSongs(root.querySelector(".list"),songs);
 }
 
@@ -87,6 +92,20 @@ function header(title, description) {
     <button class="hero-back" data-back>${icon("back",15)} Volver</button>
     <h1>${esc(title)}</h1><p class="muted">${esc(description)}</p>
   </section>`;
+}
+
+// De más a menos temas; «Otros» va al final porque no describe ningún estilo.
+function genreChips({ genres, genreCounts = {} }, selected, genreName) {
+  const count = g => Number(genreCounts[g]) || 0;
+  return [...genres].sort((a,b) => (a === "otros") - (b === "otros") || count(b)-count(a) || genreName(a).localeCompare(genreName(b),"es"))
+    .map(g => `<label class="chip"><input type="checkbox" name="genre" value="${esc(g)}"${selected.includes(g) ? " checked" : ""}>
+      <span>${esc(genreName(g))}</span>${count(g) ? `<small aria-label="${count(g)} temas">${count(g)}</small>` : ""}</label>`).join("");
+}
+
+function genreSummary(songs, genreName) {
+  const counts = new Map();
+  for (const { genre } of songs) counts.set(genre,(counts.get(genre) || 0)+1);
+  return [...counts].sort((a,b)=>b[1]-a[1]).map(([g,n])=>genreName(g)+" "+n).join(" · ");
 }
 
 async function mix(ui, signal) {
@@ -101,37 +120,67 @@ async function mix(ui, signal) {
   }
   if (signal.aborted) return;
   const previous = read(userKey("mk-session"),{});
+  // Antes se guardaba un solo género, en `genre`.
+  const selected = [previous.genres ?? previous.genre ?? []].flat();
   main.lastElementChild.outerHTML = `<form class="panel section stack" id="make-session">
     <div class="fields">
       <label>Duración<select name="minutes">${options([15,30,45,60,90,120,180].map(v=>[v,v+" min"]),previous.minutes || 45)}</select></label>
-      <label>Género<select name="genre">${options([["","Todos"],...meta.genres.map(g=>[g,ui.genreName(g)])],previous.genre)}</select></label>
       <label>Ambiente<select name="mood">${options([["","Variado"],["calma","En calma"],["energia","Energía"],["baile","Para bailar"]],previous.mood)}</select></label>
     </div>
+    <fieldset class="genre-picker">
+      <legend>Géneros</legend>
+      <div class="row between gap-sm"><span class="muted small" id="genre-status" role="status"></span>
+        <button type="button" class="link-btn" id="genre-clear">Quitar selección</button></div>
+      <div class="chips">${genreChips(meta,selected,ui.genreName)}</div>
+    </fieldset>
     <label class="discovery-slider">Descubrimiento <output></output>
       <input type="range" min="0" max="100" step="10" name="discovery" value="${Number(previous.discovery ?? 40)}">
     </label>
     <small class="muted">La duración y la proporción son aproximadas. El ambiente da prioridad al ritmo o al género cuando están disponibles.</small>
-    <button class="btn-primary">${icon("spark")} Preparar sesión</button>
+    <button type="submit" class="btn-primary">${icon("spark")} Preparar sesión</button>
   </form><div id="session-result"></div>`;
   const form = main.querySelector("#make-session"), result = main.querySelector("#session-result");
   const slider = form.elements.discovery;
   slider.oninput = () => form.querySelector("output").textContent = slider.value + " %";
   slider.oninput();
+  const submit = form.querySelector("[type=submit]"), clear = form.querySelector("#genre-clear");
+  const boxes = [...form.querySelectorAll("[name=genre]")];
+  const picked = () => boxes.filter(b => b.checked).map(b => b.value);
+  function genreStatus() {
+    const n = picked().length;
+    clear.hidden = !n;
+    form.querySelector("#genre-status").textContent = !n ? "Todos. Marca uno o varios para mezclarlos." :
+      n === 1 ? "1 género elegido" : n + " géneros, a partes iguales";
+  }
+  boxes.forEach(b => b.onchange = genreStatus);
+  clear.onclick = () => {
+    boxes.forEach(b => b.checked = false);
+    genreStatus();
+    boxes[0]?.focus();
+  };
+  genreStatus();
   form.onsubmit = async e => {
     e.preventDefault();
     const params = new URLSearchParams(new FormData(form));
-    write(userKey("mk-session"),Object.fromEntries(params));
-    form.querySelector("button").disabled = true;
+    const genres = picked();
+    const { genre, ...settings } = Object.fromEntries(params);
+    write(userKey("mk-session"),{ ...settings, genres });
+    submit.disabled = true;
     result.innerHTML = '<div class="empty-state" role="status">Buscando canciones…</div>';
     try {
       const data = await apiJson("/api/web/sesion?" + params, { signal });
       if (signal.aborted) return;
-      drawSelection(ui,result,data.items,data.discovery + " por descubrir");
+      const names = genres.map(ui.genreName);
+      drawSelection(ui,result,data.items,{
+        label: data.discovery + " por descubrir",
+        detail: genres.length === 1 ? "" : genreSummary(data.items,ui.genreName),
+        saveAs: "Sesión" + (names.length ? " " + names.slice(0,3).join(" + ") + (names.length > 3 ? " y más" : "") : " a medida"),
+      });
       result.scrollIntoView({block:"start",behavior:"instant"});
-      form.querySelector("button").innerHTML = icon("shuffle") + " Otra combinación";
+      submit.innerHTML = icon("shuffle") + " Otra combinación";
     } catch {
       if (!signal.aborted) retry(result,"No se pudo preparar la sesión.", () => form.requestSubmit());
-    } finally { form.querySelector("button").disabled = false; }
+    } finally { submit.disabled = false; }
   };
 }
 

@@ -124,19 +124,23 @@ def _normalize_subsonic_song(s, genres=None):
     }
 
 
+def wanted_genres():
+    """Géneros pedidos (?genre=rock&genre=pop), normalizados, sin repetir y en orden."""
+    return list(dict.fromkeys(tag(raw) for raw in request.args.getlist("genre") if raw.strip()))[:50]
+
+
 def _filter_and_sort_songs(songs):
-    genre = request.args.get("genre")
+    target_genres = set(wanted_genres())
     quality = request.args.get("quality")
     year_arg = request.args.get("year")
     rule = request.args.get("rule")
-    target_genre = tag(genre) if genre else None
     target_year = request.args.get("year", -1, type=int) if year_arg else None
     if target_year is not None and not (0 <= target_year <= 9999):
         target_year = -1
     now = time.time()
     out = []
     for song in songs:
-        if target_genre and song["genre"] != target_genre:
+        if target_genres and song["genre"] not in target_genres:
             continue
         if target_year is not None and song["year"] != target_year:
             continue
@@ -305,11 +309,11 @@ def filtered(sql, params):
     # Todas las expresiones son fijas. Los valores del navegador se enlazan
     # como parámetros, también el género y las fechas de corte.
     filters, values = [], list(params)
-    genre = request.args.get("genre")
+    genres = wanted_genres()
     quality = request.args.get("quality")
-    if genre:
-        filters.append("genre=?")
-        values.append(tag(genre))
+    if genres:
+        filters.append("genre IN (" + ",".join("?" for _ in genres) + ")")
+        values.extend(genres)
     if request.args.get("year"):
         filters.append("year=?")
         year = request.args.get("year", -1, type=int)
@@ -365,9 +369,13 @@ def collection(nav, sql, params):
         total = nav.execute("SELECT count(*) FROM (" + query + ")", values).fetchone()[0]
     result = dict(items=items, total=total)
     if request.args.get("meta") != "0":
-        metadata = nav.execute("SELECT DISTINCT year, genre FROM (" + sql + ")", params).fetchall()
-        result["years"] = sorted({y for y, _ in metadata}, reverse=True)
-        result["genres"] = sorted({g for _, g in metadata})
+        metadata = nav.execute("SELECT year, genre, count(*) FROM (" + sql + ") GROUP BY year, genre", params).fetchall()
+        result["years"] = sorted({y for y, _, _ in metadata}, reverse=True)
+        counts = Counter()
+        for _, name, n in metadata:
+            counts[name] += n
+        result["genres"] = sorted(counts)
+        result["genreCounts"] = counts
     return result
 
 
@@ -375,6 +383,10 @@ def mix(songs, avoid):
     mood = request.args.get("mood")
     length = number("minutes", 45, 10, 180) * 60
     ratio = number("discovery", 40, 0, 100) / 100
+    # Con varios géneros se reparte el tiempo entre ellos: si no, el más grande
+    # de la biblioteca taparía al resto. Sin elección, un único grupo (None).
+    chosen = wanted_genres()
+    split = len(chosen) > 1
 
     def preferred(song):
         if mood not in MOODS:
@@ -386,23 +398,24 @@ def mix(songs, avoid):
 
     # Una pasada. Dentro de cada grupo se alternan artistas sin recorrer
     # toda la biblioteca otra vez por cada canción elegida.
-    groups = {(new, fav): {} for new in (True, False) for fav in (True, False)}
+    groups = {}
     random.shuffle(songs)
     for song in songs:
         ident = key(song["artist"], song["title"])
         if ident in avoid or not 0 < song["duration"] <= length:
             continue
         new = not song["plays"] and not song["starred"]
-        bucket = groups[new, preferred(song)]
+        bucket = groups.setdefault((song["genre"] if split else None, new, preferred(song)), {})
         bucket.setdefault(ident[0], deque()).append((ident, song))
     pools = {k: deque(v.items()) for k, v in groups.items()}
     queue, seen = [], set()
     fresh = total = 0
     previous = None
+    served = dict.fromkeys(random.sample(chosen, len(chosen)) if split else [None], 0)
 
-    def take(new):
+    def take(genre, new):
         for fav in (True, False):
-            pool = pools[new, fav]
+            pool = pools.get((genre, new, fav), ())
             while pool:
                 if len(pool) > 1 and pool[0][0] == previous:
                     pool.rotate(-1)
@@ -418,13 +431,19 @@ def mix(songs, avoid):
         return None
 
     while total < length and len(queue) < 200:
-        new = fresh < (len(queue) + 1) * ratio
-        song = take(new)
-        if song is None:
-            new = not new
-            song = take(new)
-        if song is None:
+        prefer = fresh < (len(queue) + 1) * ratio
+        # Le toca al género con menos tiempo; si ya no le quedan temas, al siguiente.
+        for genre in sorted(served, key=served.get):
+            new = prefer
+            song = take(genre, new)
+            if song is None:
+                new = not new
+                song = take(genre, new)
+            if song is not None:
+                break
+        else:
             break
+        served[genre] += song["duration"]
         queue.append(song)
         previous = principal(song["artist"]).casefold()
         total += song["duration"]

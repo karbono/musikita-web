@@ -1018,6 +1018,9 @@ body.is-playing .np-cover {
   gap: 14px;
 }
 .np-controls .btn-icon { width: 42px; height: 42px; }
+.np-volume { display: flex; align-items: center; gap: 12px; width: min(100%, 300px); }
+.np-volume label { color: var(--muted); font-size: .85rem; }
+.np-volume input { flex: 1; min-width: 0; min-height: 44px; }
 .np-play { width: 56px !important; height: 56px !important; }
 .np-extra-actions { justify-content: center; }
 .np-extra-actions .btn-sm { display: inline-flex; align-items: center; gap: 6px; }

@@ -34,6 +34,16 @@ select option { background:#152037; color:#f5f8ff; }
 .discovery-slider output { color:var(--accent); font-weight:600; }
 .discovery-slider input { flex:none; width:100%; min-height:36px; }
 #make-session .btn-primary { justify-self:start; }
+.genre-picker { min-width:0; margin:0; padding:0; border:0; }
+.genre-picker legend { padding:0; margin-bottom:4px; color:var(--muted); font-size:.88rem; }
+.genre-picker .row { min-height:30px; margin-bottom:8px; }
+.genre-picker .link-btn { color:var(--accent); font-size:.86rem; }
+.genre-picker .chip { position:relative; display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+.genre-picker .chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.genre-picker .chip small { color:var(--muted); font-size:.76rem; font-variant-numeric:tabular-nums; }
+.genre-picker .chip:has(:checked) { color:var(--accent); background:var(--accent-dim); border-color:var(--accent); }
+.genre-picker .chip:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
+.session-detail { margin:0 0 10px; }
 #filters .row { margin-top:14px; justify-content:flex-end; }
 #filters .fields { grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr)); }
 #session-result { scroll-margin-block:15px; }
@@ -149,10 +159,20 @@ select option { background:#152037; color:#f5f8ff; }
 .home-songs .track-row:hover { background:var(--surface-hover); }
 .home-songs :is(.track-actions span,.track-album) { display:none; }
 .rail { align-items:stretch; gap:16px; }
+.rail { scrollbar-width:none; }
+.rail::-webkit-scrollbar { display:none; }
+.rail-controls { display:flex; gap:6px; margin-left:8px; }
+.rail-controls[hidden] { display:none; }
+.rail-arrow { width:40px; height:40px; border:1px solid var(--border); border-radius:50%; background:var(--surface); color:var(--text); font-size:1.55rem; line-height:1; }
+.rail-arrow:disabled { opacity:.35; cursor:default; }
+.rail-arrow:not(:disabled):hover { background:var(--surface-hover); }
 .rail .card { flex:0 0 clamp(146px,16cqw,192px); scroll-snap-align:start; }
 .rail .card,.catalog .card { gap:4px; padding:0; border:0; background:none; min-width:0; }
 .rail .card-cover-wrap,.catalog .card-cover-wrap { margin-bottom:5px; border-radius:12px; box-shadow:0 5px 16px #02061736; }
 .rail .round,.catalog .round { border-radius:50%; }
+.artist-photo { display:grid; place-items:center; background:color-mix(in srgb,var(--accent) 18%,var(--surface-2)); }
+.artist-photo .artist-initials { font-size:clamp(2rem,4cqw,3rem); font-weight:700; color:var(--text); letter-spacing:-.05em; }
+.artist-photo img { position:absolute; inset:0; object-fit:cover; }
 .rail .card:hover .card-title,.catalog .card:hover .card-title { color:var(--accent); }
 .rail .card-actions { margin-top:auto; }
 .rail .card-actions .btn-sm { flex:1; }
@@ -392,9 +412,10 @@ select option { background:#152037; color:#f5f8ff; }
 /* El área libre bajo la cabecera determina el tamaño de la portada. */
 .np-grid { grid-template-rows:minmax(0,1fr); }
 .np-stage {
-  min-width:0; height:100%; overflow-y:auto; scrollbar-width:thin;
+  min-width:0; height:100%; overflow-y:auto; scrollbar-width:none;
   container-type:size; justify-content:safe center;
 }
+.np-stage::-webkit-scrollbar { display:none; }
 .np-stage > * { flex-shrink:0; }
 .np-stage .np-visual {
   width:100%; min-height:0; flex-shrink:1; display:flex; flex-direction:column;
@@ -586,6 +607,26 @@ html[data-skin=hifi] :is(h2,.card-title,.time,.set-tab) { font-family:Georgia,se
 html[data-skin=hifi] .player-bar { background:repeating-linear-gradient(0deg,#ffffff06 0 1px,transparent 1px 4px),var(--panel); border-color:#ae8857; }
 html[data-skin=neon] :is(.player-bar,.nav-btn.active,.btn-play) { box-shadow:0 0 16px var(--accent-glow), inset 0 0 0 1px var(--accent); }
 html[data-skin=minimal] :is(.player-bar,.card,.sidebar) { border-color:transparent; box-shadow:none; background:var(--bg); }
+/* Cada skin también cambia la puesta en escena de Ahora suena. */
+html[data-skin=material] .np-cover { border-radius:32px; box-shadow:0 24px 54px #0008, 0 0 0 8px color-mix(in srgb,var(--accent) 12%,transparent); }
+html[data-skin=material] .np-side { border-radius:28px; border:0; box-shadow:0 18px 50px #0005; }
+html[data-skin=crystal] .np-side { background:color-mix(in srgb,var(--surface) 72%,transparent); backdrop-filter:blur(32px) saturate(1.7); border:1px solid #ffffff50; box-shadow:inset 0 1px #ffffff50,0 20px 50px #0006; }
+html[data-skin=crystal] .np-cover { border:1px solid #ffffff88; box-shadow:0 22px 56px #0008,0 0 35px var(--accent-glow); }
+html[data-skin=nordic] .np-cover { border-radius:4px; box-shadow:0 18px 48px #0007; }
+html[data-skin=nordic] .np-side { background:color-mix(in srgb,var(--bg) 72%,white); border:1px solid color-mix(in srgb,var(--text) 35%,transparent); border-radius:4px; box-shadow:none; }
+html[data-skin=nordic] :is(.np-track-info h2,.np-side-tabs) { letter-spacing:.025em; }
+html[data-skin=amoled] .now-playing { background:#000; }
+html[data-skin=amoled] .np-backdrop { display:none; }
+html[data-skin=amoled] .np-side { background:#000; border-color:#333; box-shadow:none; }
+html[data-skin=amoled] .np-cover { box-shadow:none; }
+html[data-skin=neon] .np-side { border-color:var(--accent); box-shadow:0 0 24px var(--accent-glow),inset 0 0 20px var(--accent-dim); }
+html[data-skin=neon] .np-cover { box-shadow:0 0 32px var(--accent-glow),0 0 0 2px var(--accent); }
+html[data-skin=minimal] .now-playing { background:var(--bg); }
+html[data-skin=minimal] .np-backdrop { display:none; }
+html[data-skin=minimal] :is(.np-cover,.np-side) { border-radius:2px; box-shadow:none; }
+html[data-skin=minimal] .np-side { background:transparent; border:0; border-top:1px solid var(--border); }
+#modal-body:has(#sm-play) .side-action { justify-content:flex-start; gap:16px; min-height:46px; }
+#modal-body:has(#sm-play) .side-action svg { flex:none; width:19px; height:19px; }
 .skin-picker { grid-column:1/-1; min-width:0; }
 #skin-undo { margin-inline-start:14px; color:var(--accent); }
 .skin-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }

@@ -709,8 +709,8 @@ export function setVolume(v) {
   previewAudio.volume = val;
   state.settings.volume = val;
   saveSettings(state.settings);
-  const volBar = document.getElementById("vol-bar");
-  if (volBar) {
+  for (const volBar of [document.getElementById("vol-bar"), document.getElementById("np-vol-bar")]) {
+    if (!volBar) continue;
     volBar.value = String(val);
     volBar.setAttribute("aria-valuetext", `${Math.round(val * 100)}%`);
     syncSliderValue(volBar);
@@ -728,8 +728,8 @@ export function toggleMute() {
     state.muted = true;
     audio.muted = true;
     previewAudio.muted = true;
-    const volBar = document.getElementById("vol-bar");
-    if (volBar) {
+    for (const volBar of [document.getElementById("vol-bar"), document.getElementById("np-vol-bar")]) {
+      if (!volBar) continue;
       volBar.value = "0";
       volBar.setAttribute("aria-valuetext", "Silenciado");
       syncSliderValue(volBar);

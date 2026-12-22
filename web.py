@@ -627,7 +627,7 @@ def visual():
                 break
             anadir(portadas, portada(a, 544), 6)
     data = {"artista": art.get("name") or nombre, "fotos": fotos, "portadas": portadas}
-    if canal and thumbs:
+    if thumbs:
         url = thumbs[-1].get("url")
         if url and _url_visual_ok(url):
             data["avatar"] = re.sub(r"=w\d+-h\d+", "=w160-h160", url)
@@ -1695,10 +1695,20 @@ def ruta_tema(tema_id, user=None):
     return str(ruta), fila[2], fila[3]
 
 
+_formatos_pedidos = {}
+
+
+def _preparar_candidato(tema_id, video):
+    with audio_lock:
+        formato = _formatos_pedidos.pop(tema_id, None)
+    if formato:
+        calentar_video(video, *formato)
+
+
 def videoclips():
     with _videoclips_lock:
         if "v" not in _videoclips:
-            _videoclips["v"] = videoclip.Videoclips(VIDEOCLIPS, YTDLP, YTMusic, ruta_tema)
+            _videoclips["v"] = videoclip.Videoclips(VIDEOCLIPS, YTDLP, YTMusic, ruta_tema, preparar=_preparar_candidato)
         return _videoclips["v"]
 
 
@@ -1719,7 +1729,6 @@ def api_videoclip():
         user = usuario_o_401(escribe=False)[0]
         if not ruta_tema(tema_id, user):
             return jsonify({"estado": "sin_video"})
-    estado = videoclips().estado_de(tema_id)
     # El cliente dice qué formato pedirá: se resuelve ya la URL de googlevideo (yt-dlp tarda
     # ~2 s) para que /api/ver empiece al momento, también para el tema siguiente.
     codec = request.args.get("codec") or ""
@@ -1727,6 +1736,15 @@ def api_videoclip():
         alto = int(request.args.get("alto") or 720)
     except ValueError:
         alto = 720
+    if codec in VIDEO_CODECS and alto in VIDEO_ALTOS:
+        with audio_lock:
+            _formatos_pedidos[tema_id] = (codec, alto)
+            if len(_formatos_pedidos) > 100:
+                _formatos_pedidos.pop(next(iter(_formatos_pedidos)))
+    estado = videoclips().estado_de(tema_id)
+    if estado.get("estado") != "pendiente":
+        with audio_lock:
+            _formatos_pedidos.pop(tema_id, None)
     if estado.get("estado") == "ok" and estado.get("video") and codec in VIDEO_CODECS and alto in VIDEO_ALTOS:
         calentar_video(estado["video"], codec, alto)
     return jsonify(estado)

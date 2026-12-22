@@ -58,7 +58,7 @@ async function importPreviousQueue() {
   if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
 }
 
-function saveHistoryEntry(ui, entry, trigger) {
+export function saveHistoryEntry(ui, entry, trigger) {
   const {box,modal} = ui;
   const ids = entry.tracks.map(track=>track.id);
   if (ids.some(id=>!id)) return ui.toast("Hay canciones sin identificador en esta cola");
@@ -76,7 +76,7 @@ function saveHistoryEntry(ui, entry, trigger) {
   </form>`;
   const form = box.querySelector("form");
   const input = form.querySelector("input");
-  input.value = (entry.tracks[entry.index]?.title || "Cola").slice(0,120);
+  input.value = (entry.name || entry.tracks[entry.index]?.title || "Cola").slice(0,120);
   const cancel = form.querySelector("[type=button]");
   const submit = form.querySelector("[type=submit]");
   const error = form.querySelector("[role=alert]");

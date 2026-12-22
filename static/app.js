@@ -40,6 +40,44 @@ const ALBUM_SORTS = [
 ];
 
 const mainEl = document.getElementById("main-view");
+// Todos los carruseles de tarjetas comparten navegación visible y rueda horizontal.
+function prepareRails() {
+  mainEl.querySelectorAll(".rail:not([data-rail-ready])").forEach((rail) => {
+    rail.dataset.railReady = "1";
+    const header = rail.parentElement?.querySelector(":scope > .section-head");
+    if (!header) return;
+    const controls = document.createElement("div");
+    controls.className = "rail-controls";
+    controls.innerHTML = '<button type="button" class="rail-arrow" aria-label="Desplazar a la izquierda">‹</button><button type="button" class="rail-arrow" aria-label="Desplazar a la derecha">›</button>';
+    header.append(controls);
+    const [left, right] = controls.querySelectorAll("button");
+    const update = () => {
+      const max = rail.scrollWidth - rail.clientWidth;
+      controls.hidden = max < 2;
+      left.disabled = rail.scrollLeft <= 1;
+      right.disabled = rail.scrollLeft >= max - 1;
+    };
+    left.onclick = () => rail.scrollBy({ left: -rail.clientWidth * .8, behavior: "smooth" });
+    right.onclick = () => rail.scrollBy({ left: rail.clientWidth * .8, behavior: "smooth" });
+    rail.addEventListener("scroll", update, { passive: true });
+    rail.addEventListener("wheel", (event) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const max = rail.scrollWidth - rail.clientWidth;
+      const next = Math.max(0, Math.min(max, rail.scrollLeft + event.deltaY));
+      if (Math.abs(next - rail.scrollLeft) < 1) return;
+      event.preventDefault();
+      rail.scrollLeft = next;
+    }, { passive: false });
+    new ResizeObserver(update).observe(rail);
+    requestAnimationFrame(update);
+  });
+}
+let railsScheduled = false;
+new MutationObserver(() => {
+  if (railsScheduled) return;
+  railsScheduled = true;
+  requestAnimationFrame(() => { railsScheduled = false; prepareRails(); });
+}).observe(mainEl, { childList: true, subtree: true });
 const queueDrawer = document.getElementById("queue-drawer");
 const lyricsDrawer = document.getElementById("lyrics-drawer");
 const lyricsBody = document.getElementById("lyrics-body");
@@ -79,7 +117,7 @@ function isLyricAutoScrollPaused(container) {
   return (lyricUserScrollUntil.get(container) || 0) > Date.now();
 }
 
-function scrollContainerToEl(container, el) {
+function scrollContainerToEl(container, el, immediate = false) {
   if (!container || !el || container.offsetParent === null) return;
   const cRect = container.getBoundingClientRect();
   const eRect = el.getBoundingClientRect();
@@ -87,16 +125,17 @@ function scrollContainerToEl(container, el) {
     0,
     container.scrollTop + (eRect.top - cRect.top) - container.clientHeight / 2 + eRect.height / 2
   );
-  container.scrollTo({ top: targetTop, behavior: "smooth" });
+  container.scrollTo({ top: targetTop, behavior: immediate ? "instant" : "smooth" });
 }
 
-function updateActiveLyricLine() {
+function updateActiveLyricLine(forceScroll = false) {
   const curSec = player.currentSeconds();
   const curMs = curSec * 1000 - lyricDelay;
   const dur = player.durationSeconds();
   const npOpen = npView && !npView.classList.contains("hidden");
   if (lyricsDrawer.classList.contains("hidden") && !npOpen) return;
   const containers = [lyricsBody, npLyricsBody].filter(Boolean);
+  if (forceScroll) containers.forEach((container) => lyricUserScrollUntil.delete(container));
   if (!activeLyricState.sync) {
     if (!activeLyricState.lines.length || dur <= 0) return;
     const ratio = Math.max(0, Math.min(1, (curSec - 5) / Math.max(dur - 10, 1)));
@@ -106,13 +145,13 @@ function updateActiveLyricLine() {
       if (maxScroll <= 0) continue;
       const targetTop = Math.round(ratio * maxScroll);
       if (Math.abs(container.scrollTop - targetTop) > 4) {
-        container.scrollTo({ top: targetTop, behavior: "smooth" });
+        container.scrollTo({ top: targetTop, behavior: forceScroll ? "instant" : "smooth" });
       }
     }
     return;
   }
   const idx = findActiveLyricIndex(activeLyricState.lines, curMs);
-  if (idx === activeLyricState.activeIdx) {
+  if (idx === activeLyricState.activeIdx && !forceScroll) {
     if (activeLyricState.words) paintWords(containers,curMs);
     return;
   }
@@ -123,14 +162,16 @@ function updateActiveLyricLine() {
       const isAct = i === idx;
       el.classList.toggle("active", isAct);
       if (isAct && !isLyricAutoScrollPaused(container)) {
-        scrollContainerToEl(container, el);
+        scrollContainerToEl(container, el, forceScroll);
       }
     });
   }
   if (activeLyricState.words) paintWords(containers,curMs);
 }
 
-audioMainEl?.addEventListener("timeupdate", updateActiveLyricLine);
+audioMainEl?.addEventListener("timeupdate", () => updateActiveLyricLine());
+audioMainEl?.addEventListener("seeked", () => updateActiveLyricLine(true));
+setInterval(() => { if (player.state.remote) updateActiveLyricLine(); }, 500);
 
 const npView = document.getElementById("now-playing-view");
 const npLyricsBody = document.getElementById("np-lyrics-body");
@@ -590,6 +631,7 @@ function openNowPlaying() {
   document.getElementById("btn-now-playing")?.classList.add("active");
   loadLyricsForTrack(player.state.queue[player.state.index]);
   renderNowPlaying(player.state);
+  updateActiveLyricLine(true);
 }
 
 function closeNowPlaying() {
@@ -691,12 +733,19 @@ seekBar.addEventListener("input", (e) => {
 });
 seekBar.addEventListener("change", (e) => {
   player.seekFraction(Number(e.target.value) / 1000);
+  updateActiveLyricLine(true);
 });
 
 const volBar = document.getElementById("vol-bar");
 volBar.value = String(player.state.settings.volume ?? 1);
 player.syncSliderValue(volBar);
 volBar.addEventListener("input", (e) => player.setVolume(e.target.value));
+const npVolBar = document.getElementById("np-vol-bar");
+if (npVolBar) {
+  npVolBar.value = volBar.value;
+  player.syncSliderValue(npVolBar);
+  npVolBar.addEventListener("input", (e) => player.setVolume(e.target.value));
+}
 
 function openQueueDrawer({ onlyDesktop = false } = {}) {
   if (onlyDesktop && window.innerWidth <= 820) return;
@@ -875,6 +924,7 @@ if (npSeekBar) {
   });
   npSeekBar.addEventListener("change", (e) => {
     player.seekFraction(Number(e.target.value) / 1000);
+    updateActiveLyricLine(true);
   });
 }
 document.getElementById("np-play")?.addEventListener("click", player.togglePlay);
@@ -1457,11 +1507,31 @@ function renderHome() {
     picks.innerHTML = `<section class="section"><div class="section-head"><h2>Artistas para ti</h2>
       <button class="link-btn">Descubrir ${icon("arrow",14)}</button></div>
       <div class="rail artists">${d.similares.slice(0,10).map(a=>`<button class="card" data-pick="${esc(a.nombre)}">
-        <span class="card-cover-wrap round"><img src="${esc(a.foto || "/static/icon.svg")}" alt="" loading="lazy"></span>
+        <span class="card-cover-wrap round artist-photo"><span class="artist-initials" aria-hidden="true">${esc(String(a.nombre || "").trim().split(/\s+/).slice(0,2).map(p=>p[0] || "").join("").toUpperCase())}</span>${a.foto ? `<img src="${esc(a.foto)}" alt="" loading="lazy">` : ""}</span>
         <span class="card-title truncate">${esc(a.nombre)}</span>
         <span class="card-sub truncate">${esc(capitalizar(a.motivo || ""))}</span></button>`).join("")}</div></section>`;
     picks.querySelector(".link-btn").onclick = () => navigate("#discover");
     picks.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => ui.search(b.dataset.pick));
+    picks.querySelectorAll("[data-pick]").forEach((card) => {
+      const wrap = card.querySelector(".artist-photo");
+      let img = wrap.querySelector("img");
+      const fallback = async () => {
+        img?.remove();
+        img = null;
+        try {
+          const data = await apiJson(`/api/visual?artista=${encodeURIComponent(card.dataset.pick)}`, { signal });
+          if (!signal.aborted && card.isConnected && data.avatar) {
+            img = document.createElement("img");
+            img.alt = "";
+            img.onerror = () => img.remove();
+            img.src = data.avatar;
+            wrap.append(img);
+          }
+        } catch { /* quedan las iniciales si tampoco hay foto externa */ }
+      };
+      if (img) img.onerror = fallback;
+      else fallback();
+    });
   }).catch(()=>{});
 }
 
@@ -3688,6 +3758,10 @@ async function boot() {
   player.loadGustos();
   initListening(ui);
   player.restoreQueueState();
+  if (localStorage.getItem("musikita_np_media") === "video") {
+    import("./videoclip.js").then(({ initVideoclip }) => initVideoclip({ toast }))
+      .catch(() => {});
+  }
   import("./sync.js").then(({ initSync }) => initSync({ toast, onTick: updateActiveLyricLine }))
     .catch(() => toast("No se pudo conectar con otros dispositivos"));
   refreshDlBadge();

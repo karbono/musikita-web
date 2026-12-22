@@ -366,11 +366,12 @@ def bloqueo_cache(ruta):
 
 
 class Videoclips:
-    def __init__(self, ruta_cache, ytdlp, cliente_yt, info_tema):
+    def __init__(self, ruta_cache, ytdlp, cliente_yt, info_tema, preparar=None):
         """info_tema(id) -> (ruta_fichero, artista, titulo) o None."""
         self.ruta = Path(ruta_cache)
         self.ytdlp = ytdlp
         self.cliente_yt = cliente_yt
+        self.preparar = preparar
         self.info_tema = info_tema
         self.lock = threading.Lock()
         self.cola = []
@@ -518,6 +519,7 @@ class Videoclips:
         cands = candidatos(yt, d.get("author"), d.get("title"))
         if not cands:
             return {"estado": "sin_video", "motivo": "sin videoclip oficial"}
+        self._anticipar("yt:" + vid, cands[0])
         with tempfile.TemporaryDirectory(prefix="videoclip-") as carpeta:
             env_tema = envolvente(pcm_de(self._bajar_audio(vid, carpeta)))
         return self._comparar(env_tema, cands)
@@ -532,7 +534,16 @@ class Videoclips:
         cands = candidatos(self.cliente_yt(), artista, titulo)
         if not cands:
             return {"estado": "sin_video", "motivo": "sin videoclip oficial"}
+        self._anticipar(tema_id, cands[0])
         return self._comparar(envolvente(pcm_de(ruta)), cands)
+
+    def _anticipar(self, tema_id, vid):
+        # Solo resuelve la URL. /api/ver sigue exigiendo la comparación terminada.
+        if self.preparar and re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid):
+            try:
+                self.preparar(tema_id, vid)
+            except Exception:
+                pass  # el camino normal resuelve al terminar
 
     def _comparar(self, env_tema, cands):
         """El primer candidato que cuadra con el tema; si ninguno, el motivo."""

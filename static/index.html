@@ -9,8 +9,8 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <meta name="theme-color" content="#0f172a">
-  <link rel="stylesheet" href="/static/v41/style.css">
-  <link rel="stylesheet" href="/static/v41/view.css">
+  <link rel="stylesheet" href="/static/v47/style.css">
+  <link rel="stylesheet" href="/static/v47/view.css">
 </head>
 <body>
   <div id="ambient-images" class="ambient-images" aria-hidden="true"><div class="amb-layer"></div><div class="amb-layer"></div></div>
@@ -239,6 +239,10 @@
             <span class="rep-one-badge" aria-hidden="true">1</span>
           </button>
         </div>
+        <div class="np-volume">
+          <label for="np-vol-bar">Volumen</label>
+          <input type="range" id="np-vol-bar" min="0" max="1" step="0.02" value="1" class="vol-range" aria-valuetext="100%">
+        </div>
         <div class="row gap-sm wrap np-extra-actions">
           <button class="btn-sm" id="np-like" title="Me gusta (L)">
             <svg class="ico-heart-line" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
@@ -427,6 +431,6 @@
   <audio id="audio-main" preload="auto"></audio>
   <audio id="audio-preview" preload="auto"></audio>
 
-  <script type="module" src="/static/v41/app.js"></script>
+  <script type="module" src="/static/v47/app.js"></script>
 </body>
 </html>
