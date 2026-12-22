@@ -14,6 +14,7 @@ sys.path.insert(0, WEB_DIR)
 import cuentayt  # noqa: E402
 import porusuario  # noqa: E402
 import web  # noqa: E402
+import web_session  # noqa: E402
 
 STATIC = Path(WEB_DIR) / "static"
 TOKEN = {"scope": "https://www.googleapis.com/auth/youtube", "token_type": "Bearer",
@@ -299,7 +300,7 @@ class TestUi(unittest.TestCase):
             self.assertIn(token, api, token)
         self.assertIn(".imp-code", css)
         self.assertNotIn("background-clip: text", css)
-        self.assertIn("musiquita-shell-v41", (STATIC / "sw.js").read_text())
+        self.assertIn(f"musiquita-shell-{web_session.VERSION}", (STATIC / "sw.js").read_text())
 
     def test_welcome_abre_el_asistente(self):
         app = (STATIC / "app.js").read_text()

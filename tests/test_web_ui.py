@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, __import__("os").environ.get("YTM_DIR", str(__import__("pathlib").Path(__file__).resolve().parent.parent)))
 import web  # noqa: E402
+import web_session
 
 
 class TestWebUI(unittest.TestCase):
@@ -249,7 +250,7 @@ class TestWebUI(unittest.TestCase):
         self.assertIn("prefers-reduced-motion", css)
 
         with self.client.get("/sw.js") as resp:
-            self.assertIn("musiquita-shell-v48", resp.get_data(as_text=True))
+            self.assertIn(f"musiquita-shell-{web_session.VERSION}", resp.get_data(as_text=True))
 
     def test_app_polish_sidebar_player_and_now_playing(self):
         with self.client.get("/") as resp:

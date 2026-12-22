@@ -12,6 +12,7 @@ from unittest.mock import patch
 YTM_DIR = os.environ.get("YTM_DIR", str(__import__("pathlib").Path(__file__).resolve().parent.parent))
 sys.path.insert(0, YTM_DIR)
 import web  # noqa: E402
+import web_session  # noqa: E402
 
 STATIC = Path(YTM_DIR) / "static"
 
@@ -482,7 +483,7 @@ class TestUiConnect(unittest.TestCase):
     def test_html_tiene_selector_y_avisos(self):
         for ident in ("btn-devices", "np-devices", "devices-pop", "sync-resume", "sync-autoplay", "p-remote"):
             self.assertIn(f'id="{ident}"', self.html)
-        self.assertIn('src="/static/v41/app.js"', self.html)
+        self.assertIn(f'src="/static/{web_session.VERSION}/app.js"', self.html)
 
     def test_js_usa_endpoints_y_polling_de_la_spec(self):
         for ruta in ("/api/sync/latido", "/api/sync/estado", "/api/sync/comando", "/api/sync/transferir"):
