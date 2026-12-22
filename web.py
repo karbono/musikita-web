@@ -922,12 +922,50 @@ ytdlp_video_sem = threading.BoundedSemaphore(2)   # yt-dlp simultáneos para /ap
 _video_cerrojos = {}     # clave -> Lock: el navegador pide 2 rangos a la vez al empezar
 
 
+def _vigente(guardada):
+    """La URL trae su caducidad (~6 h). Si no se puede leer, vale VIDA_URL."""
+    if not guardada:
+        return False
+    caduca = re.search(r"[?&]expire=(\d{9,11})(?:&|$)", guardada[0])
+    if caduca:
+        return time.time() < int(caduca[1]) - 900
+    return time.time() - guardada[1] < VIDA_URL
+
+
+def _esperar_disponible(url, desde):
+    """YouTube entrega la URL unos segundos antes de activarla (`available_at`) y hasta entonces
+    responde 403. Pedir otra URL reinicia la espera, así que se espera a que esta valga."""
+    limite = min(desde + 0.5, time.time() + 12)
+    while time.time() < limite:
+        try:
+            with requests.get(url, headers={"Range": "bytes=0-0"}, stream=True, timeout=5) as r:
+                if r.status_code != 403:
+                    return
+        except requests.RequestException:
+            pass
+        time.sleep(max(0, min(0.5, limite - time.time())))
+
+
+def _extraer_urls(video_id, formato):
+    """[(es_video, url, disponible_desde)] con una sola llamada a yt-dlp."""
+    proc = subprocess.run(
+        [YTDLP, "-f", formato, "--no-warnings", "-O", "%(available_at|0)s %(vcodec|none)s %(url)s",
+         f"https://music.youtube.com/watch?v={video_id}"],
+        capture_output=True, text=True, timeout=90)
+    lineas = [l.split(" ", 2) for l in (proc.stdout or "").strip().splitlines()]
+    lineas = [l for l in lineas if len(l) == 3 and l[2].startswith("http")]
+    if proc.returncode != 0 or not lineas:
+        raise RuntimeError((proc.stderr or "yt-dlp no devolvio nada").strip()[:200])
+    return [(vcodec != "none", url, float(desde) if desde.replace(".", "", 1).isdigit() else 0)
+            for desde, vcodec, url in lineas]
+
+
 def url_de_video(video_id, codec="avc1", alto=720):
     """Como url_de_audio, pero la pista de imagen (sin sonido) del videoclip."""
     clave = (codec, alto, video_id)
     with audio_lock:
         guardada = urls_video.get(clave)
-        if guardada and time.time() - guardada[1] < VIDA_URL:
+        if _vigente(guardada):
             return guardada[0]
         cerrojo = _video_cerrojos.setdefault(clave, threading.Lock())
         if len(_video_cerrojos) > 300:       # solo los libres: otro hilo puede esperar en uno
@@ -936,7 +974,7 @@ def url_de_video(video_id, codec="avc1", alto=720):
     with cerrojo:
         with audio_lock:     # otro hilo pudo resolverla mientras esperábamos
             guardada = urls_video.get(clave)
-            if guardada and time.time() - guardada[1] < VIDA_URL:
+            if _vigente(guardada):
                 return guardada[0]
         return _resolver_video(clave, video_id, codec, alto)
 
@@ -945,20 +983,19 @@ def _resolver_video(clave, video_id, codec, alto):
     if not ytdlp_video_sem.acquire(timeout=30):
         raise RuntimeError("servidor ocupado, prueba en un momento")
     try:
-        proc = subprocess.run(
-            [YTDLP, "-f", formato_video(codec, alto), "-g", "--no-warnings",
-             f"https://music.youtube.com/watch?v={video_id}"],
-            capture_output=True, text=True, timeout=90)
+        _, url, desde = _extraer_urls(video_id, formato_video(codec, alto))[0]
     finally:
         ytdlp_video_sem.release()
-    url = (proc.stdout or "").strip().splitlines()
-    if proc.returncode != 0 or not url:
-        raise RuntimeError((proc.stderr or "yt-dlp no devolvio nada").strip()[:200])
+    _esperar_disponible(url, desde)
+    _guardar_url_video(clave, url)
+    return url
+
+
+def _guardar_url_video(clave, url):
     with audio_lock:
-        urls_video[clave] = (url[0], time.time())
-        if len(urls_video) > 300:
+        if len(urls_video) >= 300:
             urls_video.clear()
-    return url[0]
+        urls_video[clave] = (url, time.time())
 
 
 def url_de_audio(video_id):
@@ -966,18 +1003,13 @@ def url_de_audio(video_id):
     puente en vez de mandarsela al navegador: si no, por VPN o desde el movil da 403."""
     with audio_lock:
         guardada = urls_audio.get(video_id)
-        if guardada and time.time() - guardada[1] < VIDA_URL:
+        if _vigente(guardada):
             return guardada[0]
-    proc = subprocess.run(
-        [YTDLP, "-f", FORMATO, "-g", "--no-warnings",
-         f"https://music.youtube.com/watch?v={video_id}"],
-        capture_output=True, text=True, timeout=90)
-    url = (proc.stdout or "").strip().splitlines()
-    if proc.returncode != 0 or not url:
-        raise RuntimeError((proc.stderr or "yt-dlp no devolvio nada").strip()[:200])
+    _, url, desde = _extraer_urls(video_id, FORMATO)[0]
+    _esperar_disponible(url, desde)
     with audio_lock:
-        urls_audio[video_id] = (url[0], time.time())
-    return url[0]
+        urls_audio[video_id] = (url, time.time())
+    return url
 
 
 @app.get("/api/pista")
@@ -1586,6 +1618,53 @@ def fluir(resp, trozo=64 * 1024):
         resp.close()
 
 
+TROZO_PUENTE = 2 * 1024 * 1024
+
+
+def _fluir_por_trozos(url, primera, pos, fin, total, renovar):
+    """Sirve bytes pos..fin pidiéndolos a googlevideo en rangos cortos. Un rango abierto llega
+    estrangulado (~0,2 MB/s) y, si el navegador deja de leer un rato, la conexión se cae y el
+    vídeo se queda a medias. Si un trozo falla, se sigue desde el último byte entregado."""
+    resp, fallos = primera, 0
+    try:
+        while pos <= fin:
+            try:
+                if resp is None:
+                    resp = requests.get(url, headers={"Range": f"bytes={pos}-{min(fin, pos + TROZO_PUENTE - 1)}"},
+                                        stream=True, timeout=(5, 15))
+                if resp.status_code in (403, 410) and renovar and fallos < 2:
+                    resp.close()
+                    resp = None
+                    fallos += 1
+                    url = renovar()
+                    continue
+                rango = resp.headers.get("Content-Range") or ""
+                # otro tamaño = otro fichero: mezclarlo con lo ya enviado lo corrompería
+                if resp.status_code != 206 or not rango.startswith(f"bytes {pos}-") \
+                        or not rango.endswith(f"/{total}"):
+                    raise requests.RequestException("trozo inesperado")
+                antes = pos
+                for datos in resp.iter_content(64 * 1024):
+                    datos = datos[:fin + 1 - pos]
+                    if datos:
+                        pos += len(datos)
+                        fallos = 0
+                        yield datos
+                if pos == antes:
+                    raise requests.RequestException("trozo vacío")
+            except (requests.RequestException, RuntimeError, subprocess.SubprocessError):
+                fallos += 1
+                if fallos > 3:
+                    return
+                time.sleep(0.3 * fallos)
+            if resp is not None:
+                resp.close()
+                resp = None
+    finally:
+        if resp is not None:
+            resp.close()
+
+
 def puente_googlevideo(url, renovar=None):
     """Hace de puente con googlevideo, pasando el Range para que se pueda ir al minuto."""
     # SIEMPRE se pide un rango: sin cabecera Range googlevideo estrangula la descarga a
@@ -1593,19 +1672,39 @@ def puente_googlevideo(url, renovar=None):
     # "bytes=0-" manda el fichero entero de una. Si el cliente no pidio rango, su
     # respuesta vuelve a ser un 200 normal.
     rango = request.headers.get("Range")
+    simple = re.fullmatch(r"bytes=(\d+)-(\d*)", rango or "bytes=0-")
+    if simple and simple[2] and int(simple[2]) < int(simple[1]):
+        simple = None                        # rango imposible: que conteste googlevideo
+    pedido = rango
+    if simple:
+        ini = int(simple[1])
+        ultimo = int(simple[2]) if simple[2] else None
+        tope = ini + TROZO_PUENTE - 1
+        pedido = f"bytes={ini}-{tope if ultimo is None else min(tope, ultimo)}"
     try:
-        arriba = requests.get(url, headers={"Range": rango or "bytes=0-"},
-                              stream=True, timeout=25)
+        arriba = requests.get(url, headers={"Range": pedido}, stream=True, timeout=25)
         # URL caducada o bloqueada antes de VIDA_URL: se pide otra una vez
         if arriba.status_code in (403, 410) and renovar:
             arriba.close()
-            arriba = requests.get(renovar(), headers={"Range": rango or "bytes=0-"},
-                                  stream=True, timeout=25)
+            url = renovar()
+            arriba = requests.get(url, headers={"Range": pedido}, stream=True, timeout=25)
     except Exception as exc:
         return jsonify({"error": str(exc)[:160]}), 502
     pasar = ("content-type", "content-length", "content-range", "accept-ranges")
     salida = {k: v for k, v in arriba.headers.items() if k.lower() in pasar}
     estado = arriba.status_code
+    entrega = re.fullmatch(r"bytes (\d+)-\d+/(\d+)", arriba.headers.get("Content-Range") or "")
+    if simple and estado == 206 and entrega and int(entrega[1]) == ini:
+        total = int(entrega[2])
+        fin = total - 1 if ultimo is None else min(ultimo, total - 1)
+        salida = {k: v for k, v in salida.items() if k.lower() not in ("content-length", "content-range")}
+        salida.update({"Content-Length": str(fin - ini + 1), "Accept-Ranges": "bytes", "Cache-Control": "no-store"})
+        if rango:
+            salida["Content-Range"] = f"bytes {ini}-{fin}/{total}"
+        cuerpo = _fluir_por_trozos(url, arriba, ini, fin, total, renovar)
+        resp = Response(stream_with_context(cuerpo), status=206 if rango else 200, headers=salida)
+        resp.call_on_close(arriba.close)     # también si el cliente corta antes del primer trozo
+        return resp
     if not rango and estado == 206:
         estado = 200
         entero = (arriba.headers.get("Content-Range") or "").rsplit("/", 1)
@@ -1698,17 +1797,66 @@ def ruta_tema(tema_id, user=None):
 _formatos_pedidos = {}
 
 
+_formato_candidato = {}      # videoId -> (codec, alto) que pedirá el navegador si cuadra
+
+
 def _preparar_candidato(tema_id, video):
     with audio_lock:
         formato = _formatos_pedidos.pop(tema_id, None)
-    if formato:
+        if formato:
+            _formato_candidato[video] = formato
+            while len(_formato_candidato) > 100:
+                _formato_candidato.pop(next(iter(_formato_candidato)))
+
+
+def _bajar_para_comparar(video, carpeta):
+    """Audio del candidato para comparar. La misma llamada a yt-dlp deja lista la URL de la
+    imagen: dos llamadas a la vez se estorban y duplican la espera del primer vídeo."""
+    with audio_lock:
+        formato = _formato_candidato.pop(video, None)
+        clave = (*formato, video) if formato else None
+        falta_imagen = formato and not _vigente(urls_video.get(clave))
+        falta_audio = not _vigente(urls_audio.get(video))
+    if falta_imagen and falta_audio:
+        if not ytdlp_video_sem.acquire(timeout=30):
+            raise RuntimeError("servidor ocupado")
+        try:
+            urls = _extraer_urls(video, f"{formato_video(*formato)},{FORMATO}")
+        finally:
+            ytdlp_video_sem.release()
+        for es_video, url, desde in sorted(urls, key=lambda u: u[2]):
+            _esperar_disponible(url, desde)
+            if es_video:
+                _guardar_url_video(clave, url)
+            else:
+                with audio_lock:
+                    urls_audio[video] = (url, time.time())
+    elif falta_imagen:
         calentar_video(video, *formato)
+    url = url_de_audio(video)
+    destino = os.path.join(carpeta, "c.audio")
+    pos, total = 0, None
+    with open(destino, "wb") as f:
+        while total is None or pos < total:
+            with requests.get(url, headers={"Range": f"bytes={pos}-{pos + TROZO_PUENTE - 1}"}, timeout=(5, 20)) as r:
+                rango = re.fullmatch(rf"bytes {pos}-\d+/(\d+)", r.headers.get("Content-Range") or "")
+                if r.status_code != 206 or not rango or not r.content:
+                    with audio_lock:
+                        urls_audio.pop(video, None)
+                    raise RuntimeError(f"audio del videoclip: HTTP {r.status_code}")
+                total = int(rango[1])
+                if total > 60 * 1024 * 1024:
+                    raise RuntimeError("audio del videoclip demasiado grande")
+                f.write(r.content)
+                pos += len(r.content)
+    return destino
 
 
 def videoclips():
     with _videoclips_lock:
         if "v" not in _videoclips:
-            _videoclips["v"] = videoclip.Videoclips(VIDEOCLIPS, YTDLP, YTMusic, ruta_tema, preparar=_preparar_candidato)
+            _videoclips["v"] = videoclip.Videoclips(VIDEOCLIPS, YTDLP, YTMusic, ruta_tema,
+                                                     preparar=_preparar_candidato, bajar=_bajar_para_comparar)
         return _videoclips["v"]
 
 
@@ -1758,7 +1906,7 @@ def calentar_video(video_id, codec, alto):
     clave = (codec, alto, video_id)
     with audio_lock:
         guardada = urls_video.get(clave)
-        if (guardada and time.time() - guardada[1] < VIDA_URL) or clave in _calentando or len(_calentando) >= 4:
+        if _vigente(guardada) or clave in _calentando or len(_calentando) >= 4:
             return
         _calentando.add(clave)
 

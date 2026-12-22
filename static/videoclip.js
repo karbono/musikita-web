@@ -6,8 +6,8 @@ import { apiJson, conAuth } from "./api.js";
 import * as player from "./player.js";
 
 const PREF = "musikita_np_media";          // "cover" | "video"
-const SONDEO_MS = 1500;                     // el servidor calcula en segundo plano
-const SONDEO_MAX = 60;
+const SONDEO_MS = 1000;                     // el servidor calcula en segundo plano
+const SONDEO_MAX = 90;
 const TEXTOS = {
   pendiente: "Buscando el videoclip…",
   sin_video: "Este tema no tiene videoclip",
@@ -15,7 +15,10 @@ const TEXTOS = {
   error: "No se pudo preparar el videoclip; se reintentará más tarde",
   remoto: "El vídeo solo se ve cuando suena en este dispositivo",
   fallo: "No se pudo cargar el vídeo",
+  cargando: "Cargando vídeo…",
 };
+const CARGA_MAX_MS = 20000;                 // el servidor puede tardar ~10 s en preparar la URL
+const SIN_DATOS_MS = 2500;
 
 const SALTO_ESPERA_MS = 3000;
 const SALTO_ADELANTO_MAX = 3;               // segundos
@@ -56,14 +59,56 @@ export function seguir(maestro, esclavo, desfase) {
     saltos.set(esclavo, { at: ahora, adelanto });
     esclavo.currentTime = objetivo + adelanto * rate;
     esclavo.playbackRate = rate;
-  } else if (Math.abs(d) > 0.04) {
-    // proporcional: medio segundo de retraso se recupera en ~5 s (velocidad ±10 % como mucho)
-    esclavo.playbackRate = rate * (1 - Math.max(-0.1, Math.min(0.1, d * 0.2)));
   } else {
-    esclavo.playbackRate = rate;
+    // proporcional: medio segundo de retraso se recupera en ~5 s (velocidad ±10 % como mucho).
+    // Se empieza a corregir a partir de 0,12 s y se para en 0,04: tocar la velocidad cuatro
+    // veces por segundo por diferencias que no se ven también da tirones.
+    const corrigiendo = Math.abs(esclavo.playbackRate - rate) > 0.001;
+    const nueva = Math.abs(d) > (corrigiendo ? 0.04 : 0.12)
+      ? rate * (1 - Math.round(Math.max(-0.1, Math.min(0.1, d * 0.2)) * 100) / 100) : rate;
+    if (Math.abs(esclavo.playbackRate - nueva) > 0.001) esclavo.playbackRate = nueva;
   }
   if (esclavo.paused) esclavo.play().catch(() => {});
   return "ok";
+}
+
+// Antes de enseñar el vídeo: lo lleva un poco por delante del audio, en pausa, y espera a que
+// tenga datos y el audio llegue. Así aparece ya en su sitio, sin fotogramas negros ni saltos.
+export function encarar(maestro, esclavo, desfase) {
+  if (esclavo.readyState < 1 || esclavo.seeking) return false;
+  const objetivo = maestro.currentTime + desfase;
+  const dur = esclavo.duration;
+  if (objetivo < 0 || (Number.isFinite(dur) && dur > 0 && objetivo > dur - 0.05)) return true;  // seguir() decide
+  if (!esclavo.paused) esclavo.pause();
+  const d = esclavo.currentTime - objetivo;
+  if (maestro.paused) {
+    if (Math.abs(d) > 0.25) { esclavo.currentTime = objetivo; return false; }
+    return esclavo.readyState >= 2;
+  }
+  const cargado = esclavo.readyState >= 3;
+  if (d < -0.3 || d > SALTO_ADELANTO_MAX + 0.5) {
+    const prev = saltos.get(esclavo);
+    const ahora = reloj();
+    if (prev && !cargado && ahora - prev.at < SALTO_ESPERA_MS) return false;
+    const adelanto = cargado ? 0.5 : Math.min(SALTO_ADELANTO_MAX, (prev?.adelanto || 0) + 1);
+    saltos.set(esclavo, { at: ahora, adelanto });
+    esclavo.currentTime = objetivo + adelanto * (maestro.playbackRate || 1);
+    return false;
+  }
+  return cargado && d <= 0.15;
+}
+
+// Dos medidas seguidas perdiendo más del 15 % de los fotogramas: el equipo no puede con esa
+// calidad. `m` guarda el estado entre llamadas ({} al empezar cada vídeo).
+export function pierdeFotogramas(m, calidad, ahora) {
+  if (!calidad) return false;
+  const total = calidad.totalVideoFrames, perdidos = calidad.droppedVideoFrames;
+  if (m.at == null || total < m.total) { Object.assign(m, { at: ahora, total, perdidos, malas: 0 }); return false; }
+  if (ahora - m.at < 4000) return false;
+  const n = total - m.total;
+  const mala = n >= 48 && (perdidos - m.perdidos) / n > 0.15;
+  Object.assign(m, { at: ahora, total, perdidos, malas: mala ? m.malas + 1 : 0 });
+  return m.malas >= 2;
 }
 
 // Códecs a probar, en orden. "av1vp9" deja que el servidor elija AV1 o VP9 (el de más
@@ -182,6 +227,13 @@ export function initVideoclip({ toast = () => {} } = {}) {
   let fallo = false;
   let srcPuesto = null;
   let listo = false;           // el vídeo ya tiene imagen (no se oculta al buscar)
+  let intentos = 0;            // cargas repetidas con el mismo códec
+  let esperaHasta = 0;         // pausa antes de volver a cargar
+  let cargaDesde = 0;          // cuándo se empezó a cargar
+  let sinDatosDesde = 0;       // en marcha pero sin datos para seguir
+  let altoMax = 1080;          // baja si el equipo pierde fotogramas
+  let altoPuesto = 0;
+  let fluidez = {};
   const esSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox/.test(navigator.userAgent);
   let codecs = codecsPreferidos((t) => video.canPlayType(t), esSafari);
   let codecIdx = 0;
@@ -196,7 +248,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
   const enCompleta = () => document.fullscreenElement === wrap;
   const fluido = {};             // códec -> puede con 1080p
   for (const c of codecs) puedeCon1080(c).then((ok) => { fluido[c] = ok; });
-  const altoActual = () => Math.min(limiteRed(navigator.connection), movil ? 720 : altoParaPantalla({
+  const altoActual = () => Math.min(altoMax, limiteRed(navigator.connection), movil ? 720 : altoParaPantalla({
     pantallaCompleta: enCompleta() || (screen.width * devicePixelRatio >= 1920 && !navigator.connection?.saveData),
     anchoVentana: innerWidth,
     anchoPantalla: screen.width, dpr: devicePixelRatio,
@@ -225,6 +277,30 @@ export function initVideoclip({ toast = () => {} } = {}) {
     view.classList.toggle("np-video-mode", si);
   }
 
+  function recargar(espera = 0) {
+    limpiar(video);
+    srcPuesto = null;
+    listo = false;
+    sinDatosDesde = 0;
+    esperaHasta = performance.now() + espera;
+  }
+
+  // Un fallo suelto (red, YouTube, reinicio del servidor) no agota los códecs: se repite dos
+  // veces con pausa. Si el navegador no sabe decodificarlo, se pasa al siguiente sin esperar.
+  function trasFallo(decodificacion = false) {
+    if (!decodificacion && intentos < 2) {
+      intentos++;
+      recargar(intentos === 1 ? 1000 : 3000);
+    } else if (codecIdx + 1 < codecs.length) {
+      codecIdx++;
+      intentos = 0;
+      recargar();
+    } else {
+      fallo = true;
+    }
+    tick();
+  }
+
   // Decide qué se ve y sincroniza. Se llama cada 250 ms y en los eventos del audio.
   function tick() {
     const quiere = modo === "video" && visible();
@@ -233,6 +309,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
     if (!quiere) {
       mostrarVideo(false);
       if (!video.paused) video.pause();
+      fluidez = {};
+      sinDatosDesde = 0;
+      cargaDesde = performance.now();     // oculto no cuenta como carga lenta
       if (modo !== "video") texto("");
       return;
     }
@@ -248,15 +327,27 @@ export function initVideoclip({ toast = () => {} } = {}) {
     // Redimensionar el mismo elemento conserva el búfer y la posición. Cambiar src al
     // entrar o salir de pantalla completa obligaba a Firefox a cargar y buscar de nuevo.
     const clave = `${info.video}|${codecs[codecIdx]}`;
+    const ahora = performance.now();
     if (srcPuesto !== clave) {
+      if (ahora < esperaHasta) { mostrarVideo(false); texto(TEXTOS.cargando); return; }
       srcPuesto = clave;
       listo = false;
+      cargaDesde = ahora;
+      fluidez = {};
+      altoPuesto = altoActual();
       olvidarSaltos(video);
-      video.src = urlVer(info.video, codecs[codecIdx], altoActual());
+      video.src = urlVer(info.video, codecs[codecIdx], altoPuesto);
     }
     if (!listo) {
-      if (video.readyState < 3) { mostrarVideo(false); texto("Cargando vídeo…"); return; }
+      if (!encarar(audio, video, Number(info.desfase) || 0)) {
+        mostrarVideo(false);
+        texto(TEXTOS.cargando);
+        if (ahora - cargaDesde > CARGA_MAX_MS) trasFallo();
+        return;
+      }
       listo = true;
+      intentos = 0;
+      sinDatosDesde = 0;
     }
     texto("");
     // final distinto en el vídeo (outro cambiada): a partir de `hasta` vuelve la carátula
@@ -264,7 +355,26 @@ export function initVideoclip({ toast = () => {} } = {}) {
     const r = hasta && audio.currentTime >= hasta
       ? (video.paused || video.pause(), "fuera")
       : seguir(audio, video, Number(info.desfase) || 0);
+    // Sin datos un rato, se vuelve a la carátula en vez de dejar la imagen congelada o en negro.
+    if (r === "ok" && !audio.paused && video.readyState < 3) {
+      sinDatosDesde ||= ahora;
+      if (ahora - sinDatosDesde > SIN_DATOS_MS) {
+        listo = false;
+        cargaDesde = ahora;
+        fluidez = {};
+        mostrarVideo(false);
+        texto(TEXTOS.cargando);
+        return;
+      }
+    } else {
+      sinDatosDesde = 0;
+    }
     mostrarVideo(r === "ok");
+    if (r === "ok" && !audio.paused && altoPuesto > 480
+        && pierdeFotogramas(fluidez, video.getVideoPlaybackQuality?.(), ahora)) {
+      altoMax = altoPuesto > 720 ? 720 : 480;
+      recargar();
+    }
   }
 
   const urlInfo = (id) =>
@@ -318,6 +428,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
     srcPuesto = null;
     listo = false;
     codecIdx = 0;
+    intentos = 0;
+    esperaHasta = 0;
+    sinDatosDesde = 0;
     clearTimeout(sondeoTimer);
     limpiar(video);
     mostrarVideo(false);
@@ -344,7 +457,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
       pintarBotones();
       if (modo === "video" && (!info || info.estado === "pendiente" || info.estado === "error" || fallo)) {
         // reintento manual: se reinicia el estado de error y se vuelve a preguntar
-        sondeos = 0; fallo = false; codecIdx = 0; srcPuesto = null; listo = false;
+        sondeos = 0; fallo = false; codecIdx = 0; intentos = 0; esperaHasta = 0; srcPuesto = null; listo = false;
         pedir();
       }
       tick();
@@ -353,9 +466,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
 
   video.addEventListener("error", () => {
     if (!video.getAttribute("src")) return;
-    if (codecIdx + 1 < codecs.length) codecIdx++;   // prueba el otro códec antes de rendirse
-    else fallo = true;
-    tick();
+    trasFallo(video.error?.code === 3);   // MEDIA_ERR_DECODE
   });
   video.addEventListener("canplay", tick);
   document.addEventListener("visibilitychange", tick);

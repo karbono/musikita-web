@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "vc-"));
 writeFileSync(join(dir, "package.json"), '{"type":"module"}');
 for (const f of ["videoclip.js", "api.js", "player.js"]) copyFileSync(join(here, "..", "..", "static", f), join(dir, f));
-const { seguir, codecsPreferidos, altoParaPantalla, ordenarPorHardware, esMovil, _relojDePrueba } = await import(pathToFileURL(join(dir, "videoclip.js")).href);
+const { seguir, encarar, pierdeFotogramas, codecsPreferidos, altoParaPantalla, ordenarPorHardware, esMovil, _relojDePrueba } = await import(pathToFileURL(join(dir, "videoclip.js")).href);
 
 function media({ t = 0, paused = false, rate = 1, duration = 300 } = {}) {
   return {
@@ -152,7 +152,7 @@ test("red móvil, ahorro de datos y vuelta a primer plano", async () => {
     const document = { hidden: true, getElementById: () => el, querySelectorAll: () => [], addEventListener() {} };
     const state = { queue: [{ id: "a" }, { id: "b" }], index: 0 };
     runInNewContext(source + "\ninitVideoclip();", {
-      document, navigator: { userAgent: "Android", connection },
+      document, performance, navigator: { userAgent: "Android", connection },
       player: { state, subscribe(fn) { sub = fn; }, refresh() { sub(state); } },
       localStorage: { getItem: () => "video" }, clearTimeout,
       setInterval(fn) { tick = fn; }, conAuth: x => x,
@@ -167,4 +167,56 @@ test("red móvil, ahorro de datos y vuelta a primer plano", async () => {
     assert.ok(calls.every(url => url.endsWith("alto=" + alto)));
     assert.ok(el.src.endsWith("alto=" + alto));
   }
+});
+
+test("deriva imperceptible: no toca la velocidad, pero termina la corrección empezada", () => {
+  const a = media({ t: 10 }), v = media({ t: 10.09 });
+  seguir(a, v, 0);
+  assert.equal(v.playbackRate, 1);
+  v.currentTime = 10.3;
+  seguir(a, v, 0);
+  assert.ok(v.playbackRate < 1);
+  v.currentTime = 10.09;
+  seguir(a, v, 0);
+  assert.ok(v.playbackRate < 1);
+  v.currentTime = 10.03;
+  seguir(a, v, 0);
+  assert.equal(v.playbackRate, 1);
+});
+
+test("encarar: solo da paso con datos, en su sitio y cuando llega el audio", () => {
+  let t = 0;
+  _relojDePrueba(() => t);
+  const a = media({ t: 10 }), v = media({ t: 0, paused: true });
+  v.readyState = 0;
+  assert.equal(encarar(a, v, 5), false);
+  assert.equal(v.currentTime, 0);
+  v.readyState = 1;
+  assert.equal(encarar(a, v, 5), false);
+  assert.equal(v.currentTime, 16);                // 1 s por delante
+  v.readyState = 4;
+  assert.equal(encarar(a, v, 5), false);          // espera al audio
+  a.currentTime = 10.9;
+  assert.equal(encarar(a, v, 5), true);
+  a.currentTime = 14; v.readyState = 1; t = 1000;
+  assert.equal(encarar(a, v, 5), false);
+  assert.equal(v.currentTime, 16);                // no encadena saltos mientras carga
+  a.paused = true; v.readyState = 2;
+  assert.equal(encarar(a, v, 5), false);
+  assert.equal(v.currentTime, 19);
+  assert.equal(encarar(a, v, 5), true);           // en pausa basta un fotograma
+  assert.equal(encarar(media({ t: 0 }), v, -3), true);
+  _relojDePrueba(() => performance.now());
+});
+
+test("fotogramas perdidos: hacen falta dos medidas malas seguidas", () => {
+  const q = (totalVideoFrames, droppedVideoFrames) => ({ totalVideoFrames, droppedVideoFrames });
+  const m = {};
+  assert.equal(pierdeFotogramas(m, undefined, 0), false);
+  assert.equal(pierdeFotogramas(m, q(0, 0), 0), false);
+  assert.equal(pierdeFotogramas(m, q(50, 40), 1000), false);
+  assert.equal(pierdeFotogramas(m, q(100, 40), 4000), false);
+  assert.equal(pierdeFotogramas(m, q(200, 41), 8000), false);     // se recupera
+  assert.equal(pierdeFotogramas(m, q(300, 81), 12000), false);
+  assert.equal(pierdeFotogramas(m, q(400, 121), 16000), true);
 });

@@ -574,3 +574,137 @@ class TestCalentarVideo(unittest.TestCase):
             web.calentar_video("ddddddddddd", "vp9", 720)
             self.assertTrue(hecho.wait(2))
             url.assert_called_once_with("ddddddddddd", "vp9", 720)
+
+
+class Google:
+    """googlevideo de mentira: sirve rangos de `datos` y permite provocar fallos."""
+
+    def __init__(self, datos, fallos=()):
+        self.datos, self.fallos, self.pedidos = datos, list(fallos), []
+
+    def __call__(self, url, headers=None, **_):
+        self.pedidos.append((url, headers["Range"]))
+        fallo = self.fallos.pop(0) if self.fallos else None
+        ini, fin = (int(x) for x in headers["Range"][6:].split("-"))
+        fin = min(fin, len(self.datos) - 1)
+        g = self
+
+        class R:
+            status_code = fallo if isinstance(fallo, int) else 206
+            headers = {"Content-Type": "video/mp4", "Content-Range": f"bytes {ini}-{fin}/{len(g.datos)}"}
+
+            def iter_content(self, n):
+                if fallo == "corte":
+                    yield g.datos[ini:ini + 7]
+                    raise web.requests.ConnectionError("corte")
+                yield g.datos[ini:fin + 1]
+
+            def close(self):
+                pass
+        return R()
+
+
+class TestPuentePorTrozos(unittest.TestCase):
+    datos = bytes(i % 251 for i in range(1000))
+
+    def pedir(self, google, rango=None, renovar=None):
+        with web.app.test_request_context("/api/ver/x", headers={"Range": rango} if rango else {}), \
+             patch.object(web, "TROZO_PUENTE", 300), patch.object(web.time, "sleep"), \
+             patch.object(web.requests, "get", side_effect=google):
+            r = web.puente_googlevideo("https://x.invalid/a", renovar)
+            return r, b"".join(r.response)
+
+    def test_trozos_cortos_y_cabeceras(self):
+        g = Google(self.datos)
+        r, cuerpo = self.pedir(g, "bytes=100-")
+        self.assertEqual(cuerpo, self.datos[100:])
+        self.assertEqual((r.status_code, r.headers["Content-Range"], r.headers["Content-Length"]),
+                         (206, "bytes 100-999/1000", "900"))
+        self.assertEqual([p[1] for p in g.pedidos], ["bytes=100-399", "bytes=400-699", "bytes=700-999"])
+        r, cuerpo = self.pedir(Google(self.datos), "bytes=10-19")
+        self.assertEqual((cuerpo, r.headers["Content-Range"]), (self.datos[10:20], "bytes 10-19/1000"))
+        r, cuerpo = self.pedir(Google(self.datos))
+        self.assertEqual((r.status_code, cuerpo), (200, self.datos))
+        self.assertNotIn("Content-Range", r.headers)
+        g = Google(self.datos, [416])
+        r, _ = self.pedir(g, "bytes=500-100")
+        self.assertEqual((r.status_code, g.pedidos[0][1]), (416, "bytes=500-100"))
+
+    def test_reanuda_tras_un_corte_y_renueva_con_403(self):
+        g = Google(self.datos, [None, "corte", None, 403])
+        _, cuerpo = self.pedir(g, "bytes=0-", lambda: "https://x.invalid/b")
+        self.assertEqual(cuerpo, self.datos)
+        self.assertEqual(g.pedidos[2][1], "bytes=307-606")
+        self.assertEqual(g.pedidos[-1][0], "https://x.invalid/b")
+
+    def test_se_rinde_sin_quedarse_en_bucle(self):
+        g = Google(self.datos, [None] + [500] * 20)
+        _, cuerpo = self.pedir(g, "bytes=0-")
+        self.assertEqual(cuerpo, self.datos[:300])
+        self.assertLess(len(g.pedidos), 8)
+
+
+class TestUrlsYouTube(unittest.TestCase):
+    def tearDown(self):
+        web.urls_video.clear()
+        web.urls_audio.clear()
+
+    def test_caducidad_de_la_url(self):
+        ahora = time.time()
+        self.assertFalse(web._vigente(None))
+        self.assertTrue(web._vigente((f"https://x.invalid/?expire={int(ahora + 9000)}&a=1", ahora - 4 * 3600)))
+        self.assertFalse(web._vigente((f"https://x.invalid/?expire={int(ahora + 60)}", ahora)))
+        self.assertFalse(web._vigente(("https://x.invalid/", ahora - 3 * 3600)))
+
+    def test_espera_a_que_la_url_se_active(self):
+        class R:
+            def __init__(self, st):
+                self.status_code = st
+            def __enter__(self):
+                return self
+            def __exit__(self, *_):
+                pass
+        with patch.object(web.time, "sleep"), \
+             patch.object(web.requests, "get", side_effect=[R(403), R(403), R(206)]) as get:
+            web._esperar_disponible("https://x.invalid/", time.time() + 5)
+            self.assertEqual(get.call_count, 3)
+            get.reset_mock()
+            web._esperar_disponible("https://x.invalid/", 0)
+            get.assert_not_called()
+
+    def test_una_extraccion_para_audio_e_imagen(self):
+        datos = bytes(range(256)) * 4
+        salida = "0 av01.0.08M.08 https://x.invalid/video\n0 none https://x.invalid/audio\n"
+        proc = type("P", (), {"returncode": 0, "stdout": salida, "stderr": ""})()
+
+        def get(url, headers=None, **_):
+            ini, fin = (int(x) for x in headers["Range"][6:].split("-"))
+            class R:
+                status_code = 206
+                content = datos[ini:fin + 1]
+                headers = {"Content-Range": f"bytes {ini}-{min(fin, len(datos) - 1)}/{len(datos)}"}
+                def __enter__(self):
+                    return self
+                def __exit__(self, *_):
+                    pass
+            return R()
+        web._formatos_pedidos["t"] = ("av1vp9", 1080)
+        web._preparar_candidato("t", "ddddddddddd")
+        with tempfile.TemporaryDirectory() as d, patch.object(web.subprocess, "run", return_value=proc) as run, \
+             patch.object(web, "TROZO_PUENTE", 300), patch.object(web.requests, "get", side_effect=get):
+            self.assertEqual(Path(web._bajar_para_comparar("ddddddddddd", d)).read_bytes(), datos)
+            self.assertEqual(web.url_de_video("ddddddddddd", "av1vp9", 1080), "https://x.invalid/video")
+            self.assertEqual(run.call_count, 1)
+
+    def test_si_falla_la_via_rapida_se_usa_ytdlp(self):
+        def bajar(vid, carpeta):
+            (Path(carpeta) / "c.audio").write_bytes(b"x")
+            raise RuntimeError("403")
+        with tempfile.TemporaryDirectory() as d:
+            vc = videoclip.Videoclips(Path(d) / "vc.json", "yt-dlp", None, None, bajar=bajar)
+            carpeta = Path(d) / "c"
+            carpeta.mkdir()
+            with patch.object(videoclip, "bajar_audio", return_value="/v.m4a") as lento:
+                self.assertEqual(vc._bajar_audio("ddddddddddd", str(carpeta)), "/v.m4a")
+                lento.assert_called_once()
+            self.assertEqual(list(carpeta.iterdir()), [])

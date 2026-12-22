@@ -15,6 +15,7 @@ Estados que devuelve `estado_de()`:
   error        fallo temporal (YouTube, red); se reintenta pasado un rato
 """
 import array
+import concurrent.futures
 import contextlib
 import json
 import math
@@ -52,7 +53,7 @@ RECUPERA = 2               # ventanas buenas seguidas que demuestran que el víd
 AFINA = 5                  # ventana corta (s) para situar con precisión dónde deja de cuadrar
 FALTA_MAX = 5              # segundos finales del tema que el vídeo puede no cubrir
 FINAL_DISTINTO = 0.25      # si solo falla el último 25 % (outro distinta), se sincroniza hasta ahí
-REINTENTO = {"sin_video": 14 * 86400, "error": 3600, "no_coincide": 30 * 86400}
+REINTENTO = {"sin_video": 14 * 86400, "error": 300, "no_coincide": 30 * 86400}
 VERSION = 2                # sube si cambia el algoritmo (invalida la caché)
 
 
@@ -366,12 +367,14 @@ def bloqueo_cache(ruta):
 
 
 class Videoclips:
-    def __init__(self, ruta_cache, ytdlp, cliente_yt, info_tema, preparar=None):
-        """info_tema(id) -> (ruta_fichero, artista, titulo) o None."""
+    def __init__(self, ruta_cache, ytdlp, cliente_yt, info_tema, preparar=None, bajar=None):
+        """info_tema(id) -> (ruta_fichero, artista, titulo) o None. bajar(video, carpeta) -> ruta
+        del audio: vía rápida opcional; si falla se usa yt-dlp."""
         self.ruta = Path(ruta_cache)
         self.ytdlp = ytdlp
         self.cliente_yt = cliente_yt
         self.preparar = preparar
+        self.bajar = bajar
         self.info_tema = info_tema
         self.lock = threading.Lock()
         self.cola = []
@@ -535,10 +538,13 @@ class Videoclips:
         if not cands:
             return {"estado": "sin_video", "motivo": "sin videoclip oficial"}
         self._anticipar(tema_id, cands[0])
-        return self._comparar(envolvente(pcm_de(ruta)), cands)
+        # el fichero propio se analiza mientras YouTube responde
+        with concurrent.futures.ThreadPoolExecutor(1) as aparte:
+            tema = aparte.submit(lambda: envolvente(pcm_de(ruta)))
+            return self._comparar(tema.result, cands)
 
     def _anticipar(self, tema_id, vid):
-        # Solo resuelve la URL. /api/ver sigue exigiendo la comparación terminada.
+        # Solo anota qué formato se pedirá. /api/ver sigue exigiendo la comparación terminada.
         if self.preparar and re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid):
             try:
                 self.preparar(tema_id, vid)
@@ -546,7 +552,8 @@ class Videoclips:
                 pass  # el camino normal resuelve al terminar
 
     def _comparar(self, env_tema, cands):
-        """El primer candidato que cuadra con el tema; si ninguno, el motivo."""
+        """El primer candidato que cuadra con el tema; si ninguno, el motivo. `env_tema` puede
+        ser una función que espera a que la envolvente esté calculada."""
         mejor = None
         evaluados = 0
         ultimo_error = None
@@ -559,7 +566,7 @@ class Videoclips:
                 ultimo_error = exc
                 continue
             evaluados += 1
-            r = alinear(env_tema, env_video)
+            r = alinear(env_tema() if callable(env_tema) else env_tema, env_video)
             r["video"] = vid
             if r["estado"] == "ok":
                 return r
@@ -572,4 +579,10 @@ class Videoclips:
         return {"estado": "sin_video", "motivo": "el videoclip encontrado es otra cancion"}
 
     def _bajar_audio(self, vid, carpeta):
+        if self.bajar and re.fullmatch(r"[a-zA-Z0-9_-]{11}", vid):
+            try:
+                return self.bajar(vid, carpeta)
+            except Exception:
+                for f in os.listdir(carpeta):      # restos a medias
+                    os.remove(os.path.join(carpeta, f))
         return bajar_audio(self.ytdlp, vid, carpeta)
