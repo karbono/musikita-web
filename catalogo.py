@@ -504,12 +504,32 @@ def _empty_stats():
     return dict(plays=0, matched=0, minutes=0, artists=[], genres=[], tracks=[], months=[], distinct=0)
 
 
-def register(app, nav_db, listens, scope, likes, subsonic_url=None):
+def register(app, nav_db, listens, scope, likes, subsonic_url=None, app_auth=None):
     @app.get("/api/web/<resource>")
     def library_browser(resource):
         if resource not in {"catalogo", "sesion", "estadisticas", "salud"}:
             abort(404)
-        user = porusuario.canon(g.web_auth["u"])
+        return consult(resource, g.web_auth)
+
+    @app.get("/api/sesion")
+    @app.get("/api/sesion/<resource>")
+    def app_session(resource="sesion"):
+        """Sesión a medida para la app móvil, con credenciales Subsonic en vez de la cookie web.
+        /api/sesion/generos: géneros de la biblioteca con su número de temas."""
+        if resource not in {"sesion", "generos"} or not app_auth:
+            abort(404)
+        auth = app_auth()
+        if not auth:
+            return jsonify(error="autenticacion requerida"), 401
+        res = app.make_response(consult("catalogo" if resource == "generos" else "sesion", auth))
+        if resource == "generos" and res.status_code == 200:
+            data = res.get_json()
+            res = jsonify(genres=data.get("genres", []), genreCounts=data.get("genreCounts", {}))
+        res.headers["Cache-Control"] = "private, no-store"
+        return res
+
+    def consult(resource, auth):
+        user = porusuario.canon(auth["u"])
         try:
             genres = {}
             try:
@@ -534,8 +554,8 @@ def register(app, nav_db, listens, scope, likes, subsonic_url=None):
                                    else dict(items=[], seconds=0, discovery=0))
                 try:
                     if resource == "catalogo":
-                        return jsonify(_subsonic_collection(base_url, g.web_auth, genres))
-                    songs = _subsonic_songs_for_mix(base_url, g.web_auth, genres)
+                        return jsonify(_subsonic_collection(base_url, auth, genres))
+                    songs = _subsonic_songs_for_mix(base_url, auth, genres)
                 except (requests.RequestException, ValueError):
                     return jsonify(error="No se ha podido consultar el servidor de música"), 503
                 avoid = {key(v.get("artista"), v.get("titulo")) for v in likes(user).values()

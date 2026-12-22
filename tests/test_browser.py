@@ -396,6 +396,23 @@ def test_catalogo_y_sesion_admiten_varios_generos(client, db):
     assert meta["genreCounts"] == {"pop": 1, "rock": 1}
 
 
+def test_sesion_para_la_app_con_credenciales_subsonic(client, db, monkeypatch):
+    auth = "u=otro&t=abc&s=def"
+    meta = client.get("/api/sesion/generos?" + auth)
+    assert meta.json == {"genres": ["pop", "rock"], "genreCounts": {"pop": 1, "rock": 1}}
+    assert "no-store" in meta.headers["Cache-Control"]
+    got = client.get(f"/api/sesion?{auth}&minutes=15&genre=rock&genre=pop").json
+    assert {s["id"] for s in got["items"]} == {"a", "b"} and got["seconds"] == 400
+    assert [s["id"] for s in client.get(f"/api/sesion?{auth}&genre=rock").json["items"]] == ["a"]
+    # Cada cuenta ve solo su biblioteca.
+    assert [s["id"] for s in client.get("/api/sesion?u=privado&t=abc&s=def").json["items"]] == ["c"]
+    assert client.get("/api/sesion/estadisticas?" + auth).status_code == 404
+    monkeypatch.setattr(web, "ping_navidrome", lambda auth: False)
+    for path in ("/api/sesion", "/api/sesion/generos"):
+        assert client.get(path).status_code == 401
+        assert client.get(path + "?" + auth).status_code == 401
+
+
 def test_sesion_reparte_el_tiempo_entre_generos():
     def song(genre, i, plays=1):
         return dict(id=f"{genre}{i}", title=f"T{i}", artist=f"{genre} {i % 9}", duration=200,

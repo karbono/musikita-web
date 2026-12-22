@@ -3652,6 +3652,7 @@ def api_reconocer():
 catalogo.register(
     app, lambda: NAVIDROME, lambda: escuchas_db(), filtro_bibliotecas,
     lambda user: gustos(user), subsonic_url=lambda: NAVIDROME_HTTP,
+    app_auth=lambda: auth_peticion() if usuario_verificado() else None,
 )
 fiesta.register(app)
 
