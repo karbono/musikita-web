@@ -203,7 +203,7 @@ docker compose up -d --build
 sudo deploy/actualizador.sh install
 ```
 
-El contenedor no necesita acceso a Docker: solo deja un aviso en `data/` y el anfitrión ejecuta los mismos pasos de arriba. Si la imagen nueva no se construye, sigue funcionando la anterior. Se quita con `sudo deploy/actualizador.sh uninstall`. Con `MUSIKITA_UPDATE_CHECK=0` no se consulta GitHub.
+El contenedor no necesita acceso a Docker: solo deja un aviso en `data/` y el anfitrión ejecuta los mismos pasos de arriba. Si la imagen nueva no se construye, sigue funcionando la anterior. El vigilante instala lo último de la rama que tengas clonada, así que úsalo solo si confías en ese repositorio. Se quita con `sudo deploy/actualizador.sh uninstall`. Con `MUSIKITA_UPDATE_CHECK=0` no se consulta GitHub.
 
 Además, conviene mantener `yt-dlp` al día periódicamente (`pip install -U yt-dlp` o reconstruir la imagen Docker), ya que los proveedores externos cambian con frecuencia.
 

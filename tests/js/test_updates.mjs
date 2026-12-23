@@ -10,6 +10,7 @@ test("solo hay aviso cuando la cuenta puede verlo y falta algo", () => {
   assert.equal(pending({ visible:false, estado:"nueva" }), false);
   assert.equal(pending({ visible:true, estado:"al_dia" }), false);
   assert.equal(pending({ visible:true, estado:"nueva" }), true);
+  assert.equal(pending({ visible:true, estado:"distinta" }), false);
 });
 test("instalar y fallar mandan sobre el estado guardado", () => {
   const base = { estado:"nueva", cambios:[{}] };

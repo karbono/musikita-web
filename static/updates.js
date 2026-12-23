@@ -5,7 +5,9 @@ import { esc, icon, read, write } from "./widgets.js";
 const FAST = 4000, LIMIT = 20 * 60 * 1000;
 let state = null, timer = 0, started = 0, listeners = new Set(), notify = () => {};
 
-export const pending = s => Boolean(s?.visible && (s.estado === "nueva" || s.estado === "distinta"));
+// «distinta» puede ser una copia con cambios propios: se ofrece en Ajustes, pero no se insiste.
+export const pending = s => Boolean(s?.visible && s.estado === "nueva");
+const offered = s => pending(s) || Boolean(s?.visible && s.estado === "distinta");
 export function describe(s) {
   if (s.instalando) return ["Actualizando…", "MusiKita se reiniciará sola en unos minutos. La música puede cortarse un momento."];
   if (s.error) return ["No se pudo actualizar", s.error];
@@ -42,7 +44,7 @@ function follow() {
       if (!state.instalando) {
         started = 0;
         if (state.error) return notify("No se pudo actualizar MusiKita");
-        if (before?.instalando && !pending(state)) {
+        if (before?.instalando && !offered(state)) {
           notify("MusiKita actualizada");
           setTimeout(() => location.reload(), 1500);
         }
@@ -72,7 +74,7 @@ export function mountUpdates(root) {
     if (!root.isConnected) { listeners.delete(paint); return; }
     root.hidden = !state?.visible;
     if (root.hidden) return;
-    const [title, text] = describe(state), news = pending(state) && !state.instalando;
+    const [title, text] = describe(state), news = offered(state) && !state.instalando;
     const when = state.comprobado ? new Date(state.comprobado * 1000).toLocaleString("es", { dateStyle:"medium", timeStyle:"short" }) : "";
     root.innerHTML = `<h3>Versión</h3>
       <div class="upd ${news ? "upd-new" : ""}">

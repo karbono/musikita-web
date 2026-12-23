@@ -23,14 +23,15 @@ carpeta_estado() {
   else echo /var/lib/musikita; fi
 }
 
-# En la carpeta de datos escribe también la web: se crea aparte y se renombra, que nunca
-# sigue un enlace dejado en el destino.
+# En la carpeta de datos escribe también la web. Se escribe con la identidad de su dueño, no
+# como root: así un enlace puesto ahí no puede llevar a tocar nada que la web no pudiera.
 escribir() {
-  local destino="$1" tmp
-  tmp="$(mktemp "$(dirname "$destino")/.actualizador.XXXXXX")"
-  cat >"$tmp"
-  chmod 644 "$tmp"
-  mv -fT "$tmp" "$destino"
+  local destino="$1" carpeta como=()
+  carpeta="$(dirname "$destino")"
+  if [ "$(id -u)" -eq 0 ]; then
+    como=(setpriv "--reuid=$(stat -c %u "$carpeta")" "--regid=$(stat -c %g "$carpeta")" --clear-groups --)
+  fi
+  "${como[@]}" sh -c 'umask 022; t="$(mktemp "$1/.actualizador.XXXXXX")" && cat >"$t" && chmod 644 "$t" && mv -fT "$t" "$2"' sh "$carpeta" "$destino"
 }
 
 resultado() {
@@ -39,7 +40,10 @@ resultado() {
 
 como_dueno() {
   local dueno; dueno="$(stat -c %U "$REPO_DIR")"
-  if [ "$(id -u)" -eq 0 ] && [ "$dueno" != root ]; then runuser -u "$dueno" -- "$@"; else "$@"; fi
+  # Con el HOME de root, git no podría leer su configuración y fallaría.
+  if [ "$(id -u)" -eq 0 ] && [ "$dueno" != root ]; then
+    runuser -u "$dueno" -- env "HOME=$(getent passwd "$dueno" | cut -d: -f6)" "$@"
+  else "$@"; fi
 }
 
 ejecutar() {

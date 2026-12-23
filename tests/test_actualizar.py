@@ -87,6 +87,15 @@ def test_recuerda_la_instalada_y_descarga_solo_lo_nuevo(repo):
     assert len(repo.pedidas) == 2       # el canal y la última versión
 
 
+def test_muy_antigua_pero_reconocida_sigue_siendo_nueva(repo):
+    repo.instalar(2)
+    actualizar.comprobar()
+    guardado = json.loads(actualizar.ESTADO.read_text())
+    actualizar.ESTADO.write_text(json.dumps({**guardado, "intento": 0, "instalado": "f" * 40}))
+    datos = actualizar.comprobar()
+    assert datos["estado"] == "nueva" and len(datos["cambios"]) == 3
+
+
 def test_solo_documentacion_no_es_version_nueva(repo):
     repo.versiones[0].update({"web.py": b"v2", "static/app.js": b"js1", "README.md": b"otra"})
     repo.instalar(1)

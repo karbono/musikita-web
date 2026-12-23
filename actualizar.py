@@ -27,7 +27,7 @@ REPO = config.env("MUSIKITA_UPDATE_REPO", default="karbono/musikita-web").strip(
 ACTIVO = config.env("MUSIKITA_UPDATE_CHECK", default="1").strip() != "0" and bool(
     re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", REPO))
 CADA = 12 * 3600            # comprobación automática
-REINTENTO = 15 * 60         # tras un fallo de red
+REINTENTO = 15 * 60         # tras un fallo de red, o si GitHub aún no lista lo recién publicado
 MANUAL = 60                 # «Buscar ahora» repetido
 MAX_VERSIONES = 8           # descargas para averiguar cuál es la instalada; solo la primera vez
 MAX_BYTES = 60_000_000
@@ -147,8 +147,9 @@ def comparar(conocido=""):
         if sha != conocido:
             remoto = _contenido(sha, limite)
             if not remoto or any(_blob_local(ruta) != h for ruta, h in remoto.items()):
-                if conocido in shas:
-                    return "nueva", resumen(commits[:shas.index(conocido)]), conocido
+                if conocido:        # si ya no sale en el canal, le faltan todos los que hay
+                    hasta = shas.index(conocido) if conocido in shas else len(shas)
+                    return "nueva", resumen(commits[:hasta]), conocido
                 continue
         return ("nueva" if i else "al_dia"), resumen(commits[:i]), sha
     # Muy antigua o con cambios propios: no se sabe qué falta, solo que no es la publicada.
@@ -162,7 +163,7 @@ def comprobar(forzar=False):
     actual = huella()
     edad = time.time() - float(datos.get("intento") or 0)
     vigente = datos.get("huella") == actual and datos.get("repo") == REPO
-    espera = MANUAL if forzar else REINTENTO if datos.get("fallo") else CADA
+    espera = MANUAL if forzar else REINTENTO if datos.get("fallo") or datos.get("estado") == "distinta" else CADA
     if vigente and 0 <= edad < espera:
         return datos
     if not _cerrojo.acquire(blocking=False):
