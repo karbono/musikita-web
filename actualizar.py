@@ -27,7 +27,7 @@ REPO = config.env("MUSIKITA_UPDATE_REPO", default="karbono/musikita-web").strip(
 ACTIVO = config.env("MUSIKITA_UPDATE_CHECK", default="1").strip() != "0" and bool(
     re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", REPO))
 CADA = 12 * 3600            # comprobación automática
-REINTENTO = 15 * 60         # tras un fallo de red, o si GitHub aún no lista lo recién publicado
+REINTENTO = 15 * 60         # tras un fallo de red
 MANUAL = 60                 # «Buscar ahora» repetido
 MAX_VERSIONES = 8           # descargas para averiguar cuál es la instalada; solo la primera vez
 MAX_BYTES = 60_000_000
@@ -118,6 +118,12 @@ def _commits(limite):
                            "fecha": e.findtext("a:updated", "", ns)[:10]})
     if not salida:
         raise ValueError("canal vacío")
+    # El canal tarda unos minutos en listar lo recién subido; las referencias de git, no.
+    refs = _bajar(f"https://github.com/{REPO}.git/info/refs?service=git-upload-pack", limite)
+    cabeza = re.search(rb"([0-9a-f]{40}) HEAD\0", refs)
+    cabeza = cabeza.group(1).decode() if cabeza else salida[0]["sha"]
+    if cabeza not in [c["sha"] for c in salida]:
+        salida.insert(0, {"sha": cabeza, "titulo": "Cambios recién publicados", "fecha": time.strftime("%Y-%m-%d")})
     return salida
 
 

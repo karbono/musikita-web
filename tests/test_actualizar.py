@@ -32,6 +32,8 @@ def repo(tmp_path, monkeypatch):
 
     def api(url, limite):
         pedidas.append(url)
+        if "info/refs" in url:
+            return b"001e# service=git-upload-pack\n0000015a" + api.cabeza.encode() + b" HEAD\0multi_ack\n"
         if url.endswith("commits.atom"):
             return ('<feed xmlns="http://www.w3.org/2005/Atom">' + "".join(
                 f"<entry><id>tag:github.com,2008:Grit::Commit/{str(i) * 40}</id><title>\n Cambio {i} &amp; más\n</title>"
@@ -55,6 +57,7 @@ def repo(tmp_path, monkeypatch):
     for nombre, fichero in (("ESTADO", "actualizacion.json"), ("PEDIDO", "actualizador.pedido"),
                             ("LISTO", "actualizador.listo"), ("RESULTADO", "actualizador.json")):
         monkeypatch.setattr(actualizar, nombre, datos / fichero)
+    api.cabeza = "0" * 40
     api.instalar, api.pedidas, api.versiones, api.datos, api.app = instalar, pedidas, versiones, datos, app
     return api
 
@@ -84,7 +87,18 @@ def test_recuerda_la_instalada_y_descarga_solo_lo_nuevo(repo):
     repo.pedidas.clear()
     actualizar.ESTADO.write_text(json.dumps({**json.loads(actualizar.ESTADO.read_text()), "intento": 0}))
     assert len(actualizar.comprobar()["cambios"]) == 2
-    assert len(repo.pedidas) == 2       # el canal y la última versión
+    assert len(repo.pedidas) == 3       # el canal, la referencia y la última versión
+
+
+def test_recien_publicado_aunque_el_canal_no_lo_liste(repo):
+    repo.versiones.append({"web.py": b"v4", "static/app.js": b"js3"})
+    api_canal = actualizar._bajar
+    repo.cabeza = "e" * 39 + "3"
+    actualizar._bajar = lambda url, limite: (api_canal(url, limite).replace(b"3" * 40, b"no") if url.endswith("atom") else api_canal(url, limite))
+    repo.instalar(3)
+    assert actualizar.comprobar()["estado"] == "al_dia"
+    repo.instalar(0)
+    assert [c["titulo"] for c in actualizar.comprobar()["cambios"]] == ["Cambios recién publicados"]
 
 
 def test_muy_antigua_pero_reconocida_sigue_siendo_nueva(repo):
