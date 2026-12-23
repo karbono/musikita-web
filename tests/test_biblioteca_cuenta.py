@@ -1,5 +1,5 @@
 """Biblioteca por cuenta en Musiquita web: admin no ve lo de Alice (Navidrome da todas las bibliotecas a los admin)."""
-import sqlite3, sys, tempfile, unittest
+import errno, sqlite3, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -78,6 +78,19 @@ class TestBibliotecaPorCuenta(unittest.TestCase):
             self.assertTrue((pap / "s" / "alice" / "A" / "B" / "t.opus").exists())
             self.assertTrue(ajeno.exists() and not alice.joinpath("A").exists())
 
+
+    def test_papelera_en_otro_sistema_de_ficheros(self):
+        """Biblioteca en ZFS y papelera en NFS: rename() da EXDEV y hay que copiar + borrar."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d).resolve(); com, pap = d / "biblioteca", d / "pap"
+            f = com / "A" / "t.opus"; f.parent.mkdir(parents=True); f.write_text("audio")
+            exdev = OSError(errno.EXDEV, "Invalid cross-device link")
+            with mock.patch.object(web, "MUSICA", com), mock.patch.object(web, "PAPELERA", pap), \
+                 mock.patch.object(web, "raices_bibliotecas", return_value=[com]), \
+                 mock.patch("os.rename", side_effect=exdev):
+                self.assertTrue(web.a_papelera(str(f), "s"))
+            self.assertEqual((pap / "s" / "A" / "t.opus").read_text(), "audio")
+            self.assertFalse(f.exists())
 
 if __name__ == "__main__":
     unittest.main()

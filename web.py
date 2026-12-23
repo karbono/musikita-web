@@ -2084,7 +2084,7 @@ def raices_bibliotecas():
 
 
 def a_papelera(ruta, sello):
-    """Mueve un fichero de la biblioteca a la papelera (mismo dataset: es un rename) y
+    """Mueve un fichero de la biblioteca a la papelera (puede estar en otro disco) y
     quita las carpetas que queden vacias. Nada fuera de MUSICA se toca."""
     real = Path(ruta).resolve()
     raiz = next((r for r in raices_bibliotecas() if r in real.parents), None)
@@ -2093,7 +2093,7 @@ def a_papelera(ruta, sello):
     # la comun (admin) cuelga directa de la papelera; la de una cuenta, bajo su nombre
     destino = PAPELERA / sello / ("" if raiz == MUSICA.resolve() else raiz.name) / real.relative_to(raiz)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    real.rename(destino)
+    shutil.move(real, destino)  # rename() falla con EXDEV entre sistemas de ficheros
     carpeta = real.parent
     while carpeta != raiz and not any(carpeta.iterdir()):
         carpeta.rmdir()
