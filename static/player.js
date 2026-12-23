@@ -344,8 +344,10 @@ function addToRadio(song) {
 
 // «Guardar radios: todas»: la lista nace al llegar a la segunda canción y crece con la radio.
 let savingRadio = false;
+let saveAgain = false;
 async function autoSaveRadio() {
-  if (savingRadio || remote || state.mode !== "radio" || state.settings.radioSave !== "auto") return;
+  if (savingRadio) { saveAgain = true; return; }
+  if (remote || state.mode !== "radio" || state.settings.radioSave !== "auto") return;
   const current = state.queue[state.index];
   if (!state.radioList && (!current || current.id === state.radioSeed?.id)) return;
   if (state.radioList?.failed) return;
@@ -375,6 +377,8 @@ async function autoSaveRadio() {
     if (runId === radioRunId) state.radioList = { failed: true };   // un intento por radio
   } finally {
     savingRadio = false;
+    // Lo que se añadió mientras se guardaba también entra en la lista.
+    if (saveAgain) { saveAgain = false; void autoSaveRadio(); }
   }
 }
 
