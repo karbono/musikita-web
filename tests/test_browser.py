@@ -198,7 +198,7 @@ def test_arranque_y_recursos_versionados(client):
     sw = client.get("/sw.js").text
     html = client.get("/").text
     assert "musiquita-shell-" + version in sw and "/static/" + version + "/" in sw
-    for name in ("app.js", "style.css", "view.css"):
+    for name in ("app.js", "style.css", "view.css", "skins.css"):
         assert f"/static/{version}/{name}" in html
     for url in ("/", "/static/icon.svg", "/static/icon-192.png", "/manifest.webmanifest"):
         with client.get(url) as res:
@@ -206,7 +206,7 @@ def test_arranque_y_recursos_versionados(client):
     scripts = {}
     for name in ("app.js", "api.js", "player.js", "widgets.js", "style.css", "view.css",
                  "sync.js", "atmosphere.js", "listening.js", "library.js", "search.js", "explore.js",
-                 "videoclip.js", "party.js", "qr.js", "insights.js", "karaoke.js"):
+                 "videoclip.js", "party.js", "qr.js", "insights.js", "karaoke.js", "stage.js", "skins.css"):
         with client.get(f"/static/{version}/{name}") as res:
             assert res.status_code == 200
             assert res.data == (web.STATIC_DIR / name).read_bytes()

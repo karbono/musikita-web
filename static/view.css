@@ -591,7 +591,8 @@ html[data-skin] {
 }
 html[data-skin] :is(.sidebar,.bottom-nav,.player-bar,.modal-box,.np-side) { background:var(--surface); }
 html[data-skin] #modal-body:has(.settings-sheet) { background:var(--bg); }
-html[data-skin] :is(.player-bar,.card,.np-side,.modal,.modal-box,.card-cover-wrap:not(.round),.np-cover) { border-radius:var(--curve); }
+html[data-skin] :is(.player-bar,.card,.np-side,.modal,.modal-box,.np-cover) { border-radius:var(--curve); }
+html[data-skin] .card-cover-wrap:not(.round) { border-radius:var(--curve); }
 html[data-skin] :is(.nav-btn,.chip,.btn-sm,.btn-primary,.btn-play,.track-row,.input,.track-thumb) { border-radius:var(--control); }
 html[data-skin] :is(.main h2,.card-title,.track-title,.set-head h2) { font-weight:var(--weight); }
 html[data-skin=material] :is(.player-bar,.nav-btn.active,.card:hover) { background:color-mix(in srgb,var(--panel) 85%,var(--accent)); }
@@ -607,24 +608,6 @@ html[data-skin=hifi] :is(h2,.card-title,.time,.set-tab) { font-family:Georgia,se
 html[data-skin=hifi] .player-bar { background:repeating-linear-gradient(0deg,#ffffff06 0 1px,transparent 1px 4px),var(--panel); border-color:#ae8857; }
 html[data-skin=neon] :is(.player-bar,.nav-btn.active,.btn-play) { box-shadow:0 0 16px var(--accent-glow), inset 0 0 0 1px var(--accent); }
 html[data-skin=minimal] :is(.player-bar,.card,.sidebar) { border-color:transparent; box-shadow:none; background:var(--bg); }
-/* Cada skin también cambia la puesta en escena de Ahora suena. */
-html[data-skin=material] .np-cover { border-radius:32px; box-shadow:0 24px 54px #0008, 0 0 0 8px color-mix(in srgb,var(--accent) 12%,transparent); }
-html[data-skin=material] .np-side { border-radius:28px; border:0; box-shadow:0 18px 50px #0005; }
-html[data-skin=crystal] .np-side { background:color-mix(in srgb,var(--surface) 72%,transparent); backdrop-filter:blur(32px) saturate(1.7); border:1px solid #ffffff50; box-shadow:inset 0 1px #ffffff50,0 20px 50px #0006; }
-html[data-skin=crystal] .np-cover { border:1px solid #ffffff88; box-shadow:0 22px 56px #0008,0 0 35px var(--accent-glow); }
-html[data-skin=nordic] .np-cover { border-radius:4px; box-shadow:0 18px 48px #0007; }
-html[data-skin=nordic] .np-side { background:color-mix(in srgb,var(--bg) 72%,white); border:1px solid color-mix(in srgb,var(--text) 35%,transparent); border-radius:4px; box-shadow:none; }
-html[data-skin=nordic] :is(.np-track-info h2,.np-side-tabs) { letter-spacing:.025em; }
-html[data-skin=amoled] .now-playing { background:#000; }
-html[data-skin=amoled] .np-backdrop { display:none; }
-html[data-skin=amoled] .np-side { background:#000; border-color:#333; box-shadow:none; }
-html[data-skin=amoled] .np-cover { box-shadow:none; }
-html[data-skin=neon] .np-side { border-color:var(--accent); box-shadow:0 0 24px var(--accent-glow),inset 0 0 20px var(--accent-dim); }
-html[data-skin=neon] .np-cover { box-shadow:0 0 32px var(--accent-glow),0 0 0 2px var(--accent); }
-html[data-skin=minimal] .now-playing { background:var(--bg); }
-html[data-skin=minimal] .np-backdrop { display:none; }
-html[data-skin=minimal] :is(.np-cover,.np-side) { border-radius:2px; box-shadow:none; }
-html[data-skin=minimal] .np-side { background:transparent; border:0; border-top:1px solid var(--border); }
 #modal-body:has(#sm-play) .side-action { justify-content:flex-start; gap:16px; min-height:46px; }
 #modal-body:has(#sm-play) .side-action svg { flex:none; width:19px; height:19px; }
 .skin-picker { grid-column:1/-1; min-width:0; }
@@ -685,18 +668,7 @@ html[data-skin=minimal] .np-side { background:transparent; border:0; border-top:
 .now-playing.room .np-track-info h2 { font-size:clamp(1.6rem,3vw,3rem); }
 .now-playing.room .lyric-line { font-size:clamp(1.35rem,2.1vw,2.6rem); }
 .now-playing.room:not(.np-video-mode) .np-art { height:min(50vh,580px); }
-html[data-skin=hifi] .now-playing:not(.np-video-mode) #np-cover {
-  border-radius:50%; padding:min(12cqh,12cqw); box-sizing:border-box;
-  background:repeating-radial-gradient(circle,#121212 0 2px,#252525 3px,#101010 4px);
-  box-shadow:0 12px 32px #0009,inset 0 0 0 2px #ffffff38;
-}
 @media (prefers-reduced-motion:no-preference) {
-  html[data-skin=hifi] body:not(.eco) .now-playing:not(.np-video-mode) #np-cover {
-    animation:record-spin 12s linear infinite paused;
-  }
-  html[data-skin=hifi] body.is-playing:not(.eco) .now-playing:not(.np-video-mode) #np-cover {
-    animation-play-state:running;
-  }
   html[data-skin=material] :is(.btn-play,.chip,.nav-btn) { transition:scale .18s cubic-bezier(.2,1.5,.4,1); }
   html[data-skin=material] :is(.btn-play,.chip,.nav-btn):active { scale:.94; }
 }

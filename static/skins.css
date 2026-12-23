@@ -1,0 +1,446 @@
+/* Identidad de cada estilo. view.css define colores; aquí van forma, controles y escena. */
+
+/* ---------- Base común de Ahora suena ---------- */
+.np-decor { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; }
+.np-decor i { position:absolute; display:none; }
+.np-form { position:relative; display:grid; place-items:center; width:min(100cqh,100cqw); aspect-ratio:1; }
+.np-stage .np-form .np-cover { width:100%; height:100%; min-width:0; min-height:0; }
+.np-form :is(.np-note,.np-reels,.np-arm,.np-ring) { display:none; }
+.np-video-mode .np-form { display:none; }
+.np-art { height:min(400px,78vw); }
+.np-controls { gap:clamp(4px,1.6vw,14px); }
+.np-controls .btn-icon { width:48px; height:48px; flex:none; }
+.np-play { flex:none; }
+.np-stage { padding-inline:4px; }
+#btn-np-look { display:inline-flex; align-items:center; gap:6px; }
+.now-playing :is(.np-media-toggle .chip,#btn-np-look) { min-height:44px; }
+
+html .np-mob-tabs .chip { border-radius:0; }
+.now-playing .np-volume .vol-range { display:block; }
+
+/* ---------- Menú de vista ---------- */
+.np-look {
+  position:fixed; inset:auto; left:50%; top:50%; translate:-50% -50%; margin:0;
+  width:min(430px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto;
+  padding:16px; color:var(--text); background:color-mix(in srgb,var(--bg) 88%,white);
+  border:1px solid var(--border); border-radius:20px; box-shadow:0 24px 70px #000b;
+}
+.np-look::backdrop { background:#0007; }
+.np-look h3 { margin:0 0 8px; font-size:.92rem; }
+.np-look section + section { margin-top:16px; }
+.np-pick { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.np-pick button {
+  display:grid; justify-items:center; align-content:start; gap:7px; min-height:78px; padding:9px 2px;
+  border:1px solid transparent; border-radius:12px; font-size:.79rem; line-height:1.2;
+}
+.np-pick button:hover { background:#ffffff0d; }
+.np-pick button[aria-pressed=true] { border-color:var(--accent); background:var(--accent-dim); }
+.np-pick i { width:36px; height:36px; border-radius:7px; background:var(--accent); opacity:.9; }
+.np-pick .np-pick-classic { box-shadow:inset 0 0 0 5px color-mix(in srgb,var(--bg) 55%,transparent); }
+.np-pick .np-pick-immersive { width:28px; background:linear-gradient(var(--accent) 45%,#0009); }
+.np-pick .np-pick-minimal { border-radius:50%; background:radial-gradient(circle,var(--accent) 48%,transparent 50% 60%,#fff5 62%); }
+.np-pick .np-pick-car { width:46px; background:radial-gradient(circle at 50%,#fff 27%,transparent 29%),radial-gradient(circle at 8%,#fff 17%,transparent 19%),radial-gradient(circle at 92%,#fff 17%,transparent 19%); }
+.np-pick .np-pick-skin { background:conic-gradient(var(--accent),#fff,var(--accent)); }
+.np-pick .np-pick-full { border-radius:0; width:44px; }
+.np-pick .np-pick-vinyl { border-radius:50%; background:radial-gradient(circle,#111 5%,var(--accent) 7% 34%,#111 36% 46%,#333 48%,#111 52% 60%,#333 62%,#111 66%); }
+.np-pick .np-pick-cassette { width:46px; height:30px; margin-block:3px; background:radial-gradient(circle at 30% 52%,#fff 10%,#222 12% 21%,transparent 23%),radial-gradient(circle at 70% 52%,#fff 10%,#222 12% 21%,transparent 23%),var(--accent); }
+.np-pick .np-pick-cd { border-radius:50%; background:radial-gradient(circle,var(--bg) 14%,#fff8 16% 22%,transparent 24%),conic-gradient(#f7c6ff,#bff4ff,#fff7bd,#c7ffd2,#f7c6ff); }
+.np-pick .np-pick-polaroid { width:32px; height:38px; border:3px solid #f6f1e6; border-bottom-width:9px; border-radius:2px; rotate:-5deg; }
+
+/* ---------- Formas de carátula ---------- */
+.now-playing[data-cover=full] .np-art { height:min(520px,92vw); }
+.now-playing[data-cover=full] .np-cover { border-radius:0; box-shadow:none; transform:none; object-fit:contain; }
+
+/* Vinilo: surcos fijos con brillo, galleta giratoria y brazo que avanza con la canción. */
+.now-playing[data-cover=vinyl] .np-form { width:min(100cqh,88cqw); }
+.now-playing[data-cover=vinyl] .np-form::before {
+  content:""; position:absolute; inset:0; border-radius:50%;
+  background:
+    conic-gradient(from 25deg,transparent 0 8%,#ffffff24 13%,transparent 19% 50%,#ffffff1c 62%,transparent 69%),
+    repeating-radial-gradient(circle,#141414 0 2px,#232323 3px,#0f0f0f 4px);
+  box-shadow:0 18px 44px #000a,inset 0 0 0 3px #0a0a0a,inset 0 0 0 4px #ffffff24;
+}
+.now-playing[data-cover=vinyl] .np-form::after,
+.now-playing[data-cover=cd] .np-form::after {
+  content:""; position:absolute; width:4.5%; aspect-ratio:1; border-radius:50%; background:#d9d4c8; box-shadow:0 0 0 2px #0008;
+}
+.np-stage .np-form :is(.np-cover) { grid-area:1/1; }
+.now-playing[data-cover=vinyl] .np-stage .np-form .np-cover {
+  width:47%; height:47%; border-radius:50%; transform:none; box-shadow:0 0 0 5px #0b0b0b,0 0 0 6px #ffffff2e;
+}
+.now-playing[data-cover=vinyl] .np-arm {
+  display:block; position:absolute; right:-3%; top:-1%; width:15%; aspect-ratio:1; border-radius:50%;
+  background:radial-gradient(circle,#4b4b4b 24%,#e2ded3 27% 44%,#77726a 47% 62%,transparent 64%);
+  transform:rotate(-6deg); transition:transform .6s ease;
+}
+.now-playing[data-cover=vinyl] .np-arm::before {
+  content:""; position:absolute; left:46%; top:50%; width:8%; height:430%; border-radius:4px; transform-origin:top;
+  background:linear-gradient(90deg,#8d877c,#f7f3e9,#8d877c);
+}
+.now-playing[data-cover=vinyl] .np-arm::after {
+  content:""; position:absolute; left:33%; top:462%; width:34%; height:82%; border-radius:3px; background:#2b2723; box-shadow:inset 0 0 0 1px #ffffff40;
+}
+body.is-playing .now-playing[data-cover=vinyl] .np-arm { transform:rotate(calc(11deg + var(--p,0)*13deg)); }
+
+/* Casete: la cinta pasa de un carrete al otro. */
+.now-playing[data-cover=cassette] .np-form {
+  width:min(100cqw,157cqh); aspect-ratio:1.57; border-radius:4.5% / 7%;
+  background:
+    radial-gradient(circle at 2.8% 4.5%,#0009 0 .7%,#fff5 .9% 1.3%,transparent 1.5%),
+    radial-gradient(circle at 97.2% 4.5%,#0009 0 .7%,#fff5 .9% 1.3%,transparent 1.5%),
+    radial-gradient(circle at 2.8% 95.5%,#0009 0 .7%,#fff5 .9% 1.3%,transparent 1.5%),
+    radial-gradient(circle at 97.2% 95.5%,#0009 0 .7%,#fff5 .9% 1.3%,transparent 1.5%),
+    repeating-linear-gradient(0deg,#ffffff07 0 1px,transparent 1px 4px),
+    linear-gradient(160deg,color-mix(in srgb,var(--panel,#33476b) 60%,#666),color-mix(in srgb,var(--panel,#33476b) 65%,#111));
+  box-shadow:0 20px 46px #0009,inset 0 1px #ffffff55,inset 0 -3px #0006,inset 0 0 0 1px #ffffff1f;
+}
+.now-playing[data-cover=cassette] .np-form::before {
+  content:""; position:absolute; bottom:0; left:17%; width:66%; height:17%;
+  clip-path:polygon(4% 0,96% 0,100% 100%,0 100%);
+  background:
+    radial-gradient(circle at 16% 58%,#0b0b0b 0 5%,transparent 5.5%),radial-gradient(circle at 84% 58%,#0b0b0b 0 5%,transparent 5.5%),
+    radial-gradient(circle at 34% 66%,#0b0b0b 0 3%,transparent 3.5%),radial-gradient(circle at 66% 66%,#0b0b0b 0 3%,transparent 3.5%),
+    linear-gradient(#ffffff2b,#ffffff0d);
+}
+.now-playing[data-cover=cassette] .np-stage .np-form .np-cover {
+  position:absolute; inset:7% 6% auto; width:88%; height:71%; border-radius:6px; transform:none;
+  box-shadow:0 0 0 1px #0007,0 1px 0 1px #ffffff2b;
+}
+.now-playing[data-cover=cassette] .np-note {
+  display:flex; align-items:center; gap:2.5%; position:absolute; inset:10% 9% auto; height:15%; padding-inline:2.5%;
+  border-radius:3px; background:linear-gradient(transparent 82%,#c8483c 82% 88%,transparent 88%),#f6efdd; color:#241d17;
+  font:500 clamp(.68rem,5cqh,1.05rem)/1 "Segoe Print","Bradley Hand","Comic Neue",cursive; text-align:left;
+}
+.now-playing[data-cover=cassette] .np-note::before {
+  content:"A"; flex:none; padding:.12em .42em; border-radius:2px; background:#241d17; color:#f6efdd; font:600 .82em/1.2 system-ui,sans-serif;
+}
+.np-note span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-block:.3em; }
+.now-playing[data-cover=cassette] .np-reels {
+  display:block; position:absolute; left:21%; top:32%; width:58%; height:36%; overflow:hidden; border-radius:99px;
+  background:linear-gradient(115deg,#ffffff2e 0 22%,transparent 23% 31%,#ffffff17 32% 37%,transparent 38%),#15100df2;
+  box-shadow:0 0 0 3px #f6efdd,0 0 0 4px #0008,inset 0 3px 9px #000;
+}
+/* Los rollos se recortan con el visor, como en una cinta de verdad. */
+.np-reels b { position:absolute; top:50%; width:60%; aspect-ratio:1; translate:-50% -50%; border-radius:50%; }
+.np-reels b:nth-child(1) { left:23%; --size:var(--reel-a,1); }
+.np-reels b:nth-child(2) { left:77%; --size:var(--reel-b,.4); }
+.np-reels b::before {
+  content:""; position:absolute; inset:0; border-radius:50%; scale:var(--size); transition:scale .5s linear;
+  background:repeating-radial-gradient(circle,#4a3024 0 1px,#38231a 2px 3px); box-shadow:0 0 0 1px #0009;
+}
+.np-reels b::after {
+  content:""; position:absolute; inset:32%; border-radius:50%;
+  background:
+    radial-gradient(circle,#15100d 0 30%,transparent 32%),
+    repeating-conic-gradient(from -10deg,#15100d 0 20deg,transparent 20deg 60deg),#f3ecdc;
+  -webkit-mask:radial-gradient(circle,#000 98%,transparent); mask:radial-gradient(circle,#000 98%,transparent);
+  box-shadow:inset 0 0 0 4px #f3ecdc;
+}
+
+/* CD */
+.now-playing[data-cover=cd] .np-stage .np-form .np-cover {
+  border-radius:50%; transform:none; box-shadow:0 18px 44px #0009,0 0 0 2px #ffffff70;
+  -webkit-mask:radial-gradient(circle,transparent 7.5%,#000 8%); mask:radial-gradient(circle,transparent 7.5%,#000 8%);
+}
+.now-playing[data-cover=cd] .np-form::before {
+  content:""; position:absolute; inset:0; z-index:1; border-radius:50%; pointer-events:none;
+  background:conic-gradient(from 35deg,transparent 0 5%,#ffb8f252 9%,#a9f3ff5e 13%,#fff8b04a 17%,transparent 22% 50%,#b9ffd052 57%,#a7c9ff5e 62%,#ffc2ec45 67%,transparent 73%);
+  -webkit-mask:radial-gradient(circle,transparent 15.5%,#000 16%); mask:radial-gradient(circle,transparent 15.5%,#000 16%);
+}
+.now-playing[data-cover=cd] .np-form::after {
+  width:22%; background:transparent; box-shadow:inset 0 0 0 1px #ffffff90,inset 0 0 0 12px #ffffff38;
+}
+
+/* Polaroid */
+.now-playing[data-cover=polaroid] .np-form {
+  width:min(84cqh,88cqw); aspect-ratio:.86; place-items:start center; padding:4.5% 4.5% 0; rotate:-2.2deg;
+  background:linear-gradient(170deg,#fffdf6,#ece5d5); border-radius:4px; box-shadow:0 22px 50px #0009,0 2px 3px #0006;
+}
+.now-playing[data-cover=polaroid] .np-stage .np-form .np-cover {
+  height:auto; aspect-ratio:1; border-radius:2px; transform:none; box-shadow:inset 0 0 12px #0005,0 0 0 1px #0002;
+}
+.now-playing[data-cover=polaroid] .np-note {
+  display:block; position:absolute; inset:auto 6% 3.5%; color:#2c2a33; text-align:center;
+  font:500 clamp(.76rem,5.2cqh,1.3rem)/1.2 "Segoe Print","Bradley Hand","Comic Neue",cursive;
+}
+.np-note span { display:block; }
+
+/* Anillo de progreso */
+.now-playing[data-cover=ring] .np-stage .np-form .np-cover { width:80%; height:80%; border-radius:50%; transform:none; box-shadow:0 14px 44px #0008; }
+.now-playing[data-cover=ring] .np-ring {
+  display:block; position:absolute; inset:0; border-radius:50%; cursor:pointer;
+  background:conic-gradient(var(--accent) calc(var(--p,0)*1turn),#ffffff2b 0);
+  -webkit-mask:radial-gradient(closest-side,transparent 86%,#000 86.8% 93%,transparent 94%);
+  mask:radial-gradient(closest-side,transparent 86%,#000 86.8% 93%,transparent 94%);
+}
+.now-playing[data-cover=ring]:has(#np-seek-bar:focus-visible) .np-ring { filter:brightness(1.5) drop-shadow(0 0 5px var(--accent)); }
+
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.eco) .now-playing:is([data-cover=vinyl],[data-cover=cd]) .np-cover { animation:record-spin 9s linear infinite paused; }
+  body:not(.eco) .now-playing[data-cover=cassette] .np-reels b::after { animation:record-spin 5s linear infinite paused; }
+  body.is-playing:not(.eco) .now-playing:is([data-cover=vinyl],[data-cover=cd]) .np-cover,
+  body.is-playing:not(.eco) .now-playing[data-cover=cassette] .np-reels b::after { animation-play-state:running; }
+}
+
+/* ---------- Vistas ---------- */
+/* Inmersiva: la portada es la pantalla. */
+.now-playing[data-view=immersive] .np-backdrop {
+  inset:0; width:100%; height:100%; opacity:1; filter:brightness(.82) saturate(1.1); display:block;
+  -webkit-mask:linear-gradient(#000 40%,#0008 68%,#0003); mask:linear-gradient(#000 40%,#0008 68%,#0003);
+}
+.now-playing[data-view=immersive]::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(#000a,transparent 17% 38%,#000c 78%);
+}
+.now-playing[data-view=immersive] .np-decor { display:none; }
+.now-playing[data-view=immersive]:not(.np-video-mode) .np-form { visibility:hidden; }
+.now-playing[data-view=immersive]:not(.np-video-mode) .np-visual { flex:1 1 0; justify-content:flex-end; }
+.now-playing[data-view=immersive]:not(.np-video-mode) .np-art { flex:1 1 0; min-height:0; }
+.now-playing[data-view=immersive] :is(.np-track-info,.np-links) { text-align:left; justify-content:flex-start; text-shadow:0 1px 10px #000a; }
+.now-playing[data-view=immersive] .np-track-info { max-width:380px; }
+.now-playing[data-view=immersive] .np-media-row > * { background-color:#0008; border-radius:24px; }
+.now-playing[data-view=immersive] .np-side { background:#0009; backdrop-filter:blur(14px); }
+
+/* Anillo: solo portada, título y mandos. */
+.now-playing[data-view=minimal] .np-art { height:min(460px,86vw); }
+.now-playing[data-view=minimal]:not(.np-video-mode) #np-seek-bar { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+.now-playing[data-view=minimal]:not(.np-video-mode) .np-progress { display:flex; justify-content:center; gap:22px; }
+.now-playing[data-view=minimal]:not(.np-video-mode) .np-progress .time { margin:0; }
+.now-playing[data-view=minimal] :is(.np-extra-actions,.np-volume) { display:none; }
+
+/* Coche: pocos mandos y muy grandes. */
+.now-playing[data-view=car] .np-art { height:min(230px,40vw); }
+.now-playing[data-view=car] :is(.np-extra-actions,.np-volume,#np-shuffle,#np-repeat,#np-album-btn) { display:none; }
+.now-playing[data-view=car] .np-track-info #np-title { font-size:clamp(1.7rem,7vw,2.7rem); line-height:1.15; }
+.now-playing[data-view=car] .np-links .btn-sm { font-size:1.2rem; }
+.now-playing[data-view=car] .np-progress { max-width:620px; }
+.now-playing[data-view=car] .np-progress .time { font-size:1.15rem; }
+.now-playing[data-view=car] #np-seek-bar { --slider-track-size:14px; --slider-thumb-size:28px; --slider-thumb-height:28px; block-size:48px; }
+.now-playing[data-view=car] .np-controls { gap:clamp(10px,4vw,34px); padding-block:6px; }
+.now-playing[data-view=car] .np-controls .btn-icon { width:clamp(78px,24vw,112px); height:clamp(78px,24vw,112px); background:#ffffff1c; color:var(--text); }
+.now-playing[data-view=car] .np-controls .np-play { width:clamp(94px,29vw,136px) !important; height:clamp(94px,29vw,136px) !important; }
+.now-playing[data-view=car] .np-controls svg { width:44%; height:44%; }
+@media (min-width:821px) {
+  .now-playing:is([data-view=minimal],[data-view=car]) .np-side { display:none; }
+  .now-playing:is([data-view=minimal],[data-view=car]) .np-grid { grid-template-columns:minmax(0,680px); justify-content:center; }
+}
+@media (min-width:560px) and (max-height:510px) {
+  .now-playing .np-art, .now-playing[data-view] .np-art { height:100%; }
+  .now-playing[data-view=car] .np-controls .btn-icon { width:72px; height:72px; }
+  .now-playing[data-view=car] .np-controls .np-play { width:88px !important; height:88px !important; }
+  .now-playing[data-view=car] .np-track-info #np-title { font-size:1.5rem; }
+}
+
+/* ---------- Original: brillo de la portada ---------- */
+html:not([data-skin]) .np-decor { background:radial-gradient(60% 48% at 28% 34%,var(--accent-dim),transparent 72%); }
+html:not([data-skin]) .np-cover { border-radius:22px; }
+
+/* ---------- Material 3: formas tonales, botón ancho y barra gruesa ---------- */
+html[data-skin=material] .now-playing { background:color-mix(in srgb,var(--bg) 84%,var(--accent)); }
+html[data-skin=material] .np-backdrop { display:none; }
+html[data-skin=material] .np-decor i { display:block; background:color-mix(in srgb,var(--accent) 17%,transparent); }
+html[data-skin=material] .np-decor i:nth-child(1) { width:min(60vh,82vw); aspect-ratio:1; left:-9%; top:-9%; border-radius:62% 38% 55% 45% / 42% 58% 42% 58%; }
+html[data-skin=material] .np-decor i:nth-child(2) { width:min(46vh,60vw); aspect-ratio:1; right:-9%; bottom:-9%; border-radius:40% 60% 38% 62% / 58% 40% 60% 42%; }
+html[data-skin=material] .np-decor i:nth-child(3) { width:92px; aspect-ratio:1; left:44%; bottom:8%; border-radius:32px; rotate:24deg; opacity:.7; }
+html[data-skin=material] .np-cover { border-radius:48px 48px 48px 112px; box-shadow:none; }
+html[data-skin=material] .np-side { border:0; border-radius:32px; background:color-mix(in srgb,var(--panel) 88%,var(--accent)); backdrop-filter:none; }
+html[data-skin=material] .np-track-info h2 { font-size:1.65rem; font-weight:700; }
+html[data-skin=material] .now-playing :is(#np-seek-bar,#np-vol-bar) {
+  --slider-track-size:14px; --slider-thumb-size:5px; --slider-thumb-height:34px; --slider-thumb-radius:4px;
+  --slider-track-color:color-mix(in srgb,var(--accent) 28%,var(--panel)); block-size:44px;
+}
+html[data-skin=material] .np-controls { gap:7px; }
+html[data-skin=material] .np-controls .btn-icon { border-radius:18px; background:color-mix(in srgb,var(--accent) 19%,var(--panel)); color:var(--text); }
+html[data-skin=material] .np-controls .btn-icon.active { background:var(--accent); color:#17131e; }
+html[data-skin=material] .np-controls .np-play { width:92px !important; height:64px !important; border-radius:32px; background:var(--accent); color:#17131e; transition:border-radius .3s,scale .18s; }
+html[data-skin=material] .np-controls .np-play.is-playing { border-radius:20px; }
+html[data-skin=material] .player-bar { border:0; border-radius:28px; }
+html[data-skin=material] .p-cover { border-radius:14px; }
+html[data-skin=material] .player-bar #btn-play { width:56px; border-radius:18px; background:var(--accent); color:#17131e; }
+html[data-skin=material] .bottom-nav .nav-btn.active svg { box-sizing:content-box; padding:3px 15px; border-radius:16px; background:color-mix(in srgb,var(--accent) 34%,var(--panel)); }
+html[data-skin=material] .card-cover-wrap:not(.round) { border-radius:24px 24px 24px 52px; }
+
+/* ---------- Crystal: cristal y burbujas ---------- */
+html[data-skin=crystal] .np-backdrop { filter:blur(38px) saturate(1.5) brightness(.42); }
+html[data-skin=crystal] .np-decor i {
+  display:block; aspect-ratio:1; border-radius:50%; border:1px solid #ffffff4d;
+  background:radial-gradient(circle at 31% 26%,#ffffff70,#ffffff12 27%,transparent 58%),radial-gradient(circle at 72% 80%,var(--accent-dim),transparent 60%);
+  box-shadow:inset 0 0 34px #ffffff24;
+}
+html[data-skin=crystal] .np-decor i:nth-child(1) { width:min(38vh,48vw); left:-6%; top:9%; }
+html[data-skin=crystal] .np-decor i:nth-child(2) { width:min(23vh,29vw); right:4%; top:5%; }
+html[data-skin=crystal] .np-decor i:nth-child(3) { width:min(30vh,38vw); left:34%; bottom:-9%; }
+html[data-skin=crystal] .np-cover { border:0; border-radius:30px; box-shadow:0 0 0 1px #ffffffa0,0 0 0 9px #ffffff1c,0 26px 60px #0009; }
+html[data-skin=crystal] .np-side { border:1px solid #ffffff55; border-radius:30px; background:#0a1e2e85; backdrop-filter:blur(30px) saturate(1.7); box-shadow:inset 0 1px #ffffff70,0 20px 50px #0005; }
+html[data-skin=crystal] .np-controls { padding:7px 12px; border:1px solid #ffffff4d; border-radius:99px; background:#ffffff1a; backdrop-filter:blur(22px) saturate(1.6); box-shadow:inset 0 1px #ffffff80,0 12px 30px #0005; }
+html[data-skin=crystal] .np-controls .np-play { border-radius:50%; color:#0b2032; background:radial-gradient(circle at 32% 24%,#fff,#dff3ff 55%,#a9d6ee); box-shadow:inset 0 -3px 8px #0a42662e,0 5px 16px #0005; }
+html[data-skin=crystal] .now-playing #np-seek-bar { --slider-track-size:9px; --slider-thumb-size:20px; --slider-track-color:#ffffff30; --slider-thumb-color:#fff; }
+html[data-skin=crystal] .player-bar { border-color:#ffffff40; border-radius:30px; }
+html[data-skin=crystal] :is(.p-cover,.track-thumb) { border-radius:14px; }
+html[data-skin=crystal] .card { background:#ffffff0d; border:1px solid #ffffff24; box-shadow:inset 0 1px #ffffff30; }
+
+/* ---------- AMOLED: portada fundida en negro ---------- */
+html[data-skin=amoled] .now-playing { background:#000; }
+html[data-skin=amoled] .np-backdrop { display:none; }
+html[data-skin=amoled] .np-decor { background:radial-gradient(56% 44% at 24% 30%,var(--accent-dim),transparent 74%); }
+html[data-skin=amoled] .now-playing[data-cover=skin] .np-art { height:min(460px,92vw); }
+html[data-skin=amoled] .now-playing[data-cover=skin] .np-cover {
+  border-radius:0; box-shadow:none; transform:none;
+  -webkit-mask:linear-gradient(#000 52%,transparent 97%); mask:linear-gradient(#000 52%,transparent 97%);
+}
+html[data-skin=amoled] .np-side { border:0; border-left:1px solid #2b2b2b; border-radius:0; background:#000; box-shadow:none; backdrop-filter:none; }
+html[data-skin=amoled] .np-track-info { max-width:380px; text-align:left; }
+html[data-skin=amoled] .np-track-info h2 { font-size:1.9rem; font-weight:800; line-height:1.12; letter-spacing:-.035em; }
+html[data-skin=amoled] .np-links { justify-content:flex-start; }
+html[data-skin=amoled] .now-playing #np-seek-bar { --slider-track-size:3px; --slider-thumb-size:12px; --slider-track-color:#3b3b3b; }
+html[data-skin=amoled] .np-controls { width:100%; max-width:380px; justify-content:space-between; }
+html[data-skin=amoled] .np-controls .np-play { width:68px !important; height:68px !important; border-radius:50%; background:#fff; color:#000; }
+html[data-skin=amoled] .player-bar { border-color:#2b2b2b; border-radius:0; border-width:1px 0; }
+html[data-skin=amoled] .main h2 { font-weight:800; letter-spacing:-.03em; }
+html[data-skin=amoled] .track-row { border-bottom:1px solid #191919; border-radius:0; }
+
+/* ---------- Nordic: aurora, montañas y arco ---------- */
+html[data-skin=nordic] .now-playing { background:linear-gradient(#0d1a26,#1d3440 58%,#2c4852); }
+html[data-skin=nordic] .np-backdrop { display:none; }
+html[data-skin=nordic] .np-decor i { display:block; }
+html[data-skin=nordic] .np-decor i:nth-child(1) {
+  inset:-12% -12% 42%; filter:blur(34px); opacity:.62; transform:skewY(-9deg);
+  background:linear-gradient(100deg,transparent 8%,#62d9b36b 24%,transparent 40%,#7fb7e85c 57%,#a58ad84d 70%,transparent 88%);
+}
+html[data-skin=nordic] .np-decor i:nth-child(2) { inset:auto 0 0; height:36%; background:#24404b; clip-path:polygon(0 62%,13% 28%,23% 50%,39% 7%,54% 56%,68% 22%,82% 52%,91% 34%,100% 58%,100% 100%,0 100%); }
+html[data-skin=nordic] .np-decor i:nth-child(3) { inset:auto 0 0; height:22%; background:#172b35; clip-path:polygon(0 38%,18% 62%,34% 24%,51% 66%,73% 18%,88% 58%,100% 36%,100% 100%,0 100%); }
+html[data-skin=nordic] .now-playing[data-cover=skin] .np-form { width:min(84cqh,82cqw); aspect-ratio:.84; }
+html[data-skin=nordic] .now-playing[data-cover=skin] .np-cover { border-radius:999px 999px 14px 14px; box-shadow:0 0 0 7px #16232c66,0 0 0 8px #e6f1f266,0 24px 50px #0007; }
+html[data-skin=nordic] .np-side { border:1px solid #dcebed3b; border-radius:16px; background:#14252fb8; box-shadow:none; }
+html[data-skin=nordic] .np-track-info h2 { font-size:1.6rem; font-weight:350; letter-spacing:.01em; }
+html[data-skin=nordic] .np-controls { padding:5px 9px; border:1px solid #dcebed59; border-radius:99px; background:#14252f8c; }
+html[data-skin=nordic] .np-controls .np-play { border-radius:50%; background:#e8f2f2; color:#16232c; }
+html[data-skin=nordic] .now-playing #np-seek-bar { --slider-track-size:3px; --slider-thumb-size:16px; --slider-thumb-color:#e8f2f2; --slider-track-color:#dcebed45; }
+html[data-skin=nordic] :is(.main h2,.set-head h2) { font-weight:350; letter-spacing:.01em; }
+html[data-skin=nordic] .player-bar { border-width:2px 0 0; border-color:var(--accent); border-radius:4px 4px 16px 16px; }
+html[data-skin=nordic] .card-cover-wrap:not(.round) { border-radius:999px 999px 10px 10px; }
+
+/* ---------- Retro Hi-Fi: madera, dial y teclas ---------- */
+html[data-skin=hifi] .now-playing { background:repeating-linear-gradient(91deg,#0000 0 11px,#0000001f 12px 13px,#ffffff06 15px 17px),repeating-linear-gradient(89.4deg,#6b412625 0 37px,#2b180c38 52px 71px),#3b2417; }
+html[data-skin=hifi] .np-backdrop { display:none; }
+html[data-skin=hifi] .np-decor { box-shadow:inset 0 0 130px #000b; }
+html[data-skin=hifi] .now-playing[data-cover=vinyl] .np-form { width:min(90cqh,80cqw); }
+html[data-skin=hifi] .now-playing[data-cover=vinyl]:not([data-view=immersive],.np-video-mode) .np-art {
+  border:1px solid #d6b07a80; border-radius:10px; background:linear-gradient(155deg,#4a4038,#26201b); box-shadow:inset 0 1px #ffffff40,0 14px 34px #0008; max-width:440px;
+}
+html[data-skin=hifi] .np-track-info { max-width:400px; padding:9px 14px; border:1px solid #000; border-radius:5px; background:repeating-linear-gradient(0deg,#0000 0 2px,#0003 3px),#1c1408; box-shadow:inset 0 2px 9px #000,0 1px #ffffff33; }
+html[data-skin=hifi] .np-track-info h2 { font-family:ui-monospace,"Cascadia Mono",Menlo,monospace; font-size:1.12rem; font-weight:600; color:#ffc46b; text-shadow:0 0 9px #ff9a2e80; }
+html[data-skin=hifi] .np-links #np-artist-btn, html[data-skin=hifi] .np-links .btn-sm { color:#e8ab5c; }
+html[data-skin=hifi] .now-playing #np-seek-bar {
+  --slider-track-size:26px; --slider-track-radius:3px; --slider-thumb-size:4px; --slider-thumb-height:34px; --slider-thumb-radius:1px;
+  --slider-thumb-color:#f0452f; --slider-track-color:#b7a27a; --slider-fill-color:#ffdf9f;
+  --slider-overlay:repeating-linear-gradient(90deg,#3a2616 0 1px,transparent 1px 10px); block-size:44px;
+}
+html[data-skin=hifi] .now-playing .np-progress .time { font-family:ui-monospace,Menlo,monospace; color:#ffd596; }
+html[data-skin=hifi] .np-controls { gap:4px; padding:5px; border-radius:7px; background:#120b07; box-shadow:0 1px #ffffff33; }
+html[data-skin=hifi] .now-playing .np-controls :is(.btn-icon,.np-play) {
+  width:54px !important; height:56px !important; border-radius:3px; color:#2a1c12;
+  background:linear-gradient(#f4ead6,#cdbd9f); box-shadow:inset 0 1px #fff,inset 0 -5px #9a8a6d; padding-bottom:5px;
+}
+html[data-skin=hifi] .now-playing .np-controls .np-play { width:70px !important; background:linear-gradient(#f0a14a,#c96f22); box-shadow:inset 0 1px #ffd9a6,inset 0 -5px #8e4a12; }
+html[data-skin=hifi] .now-playing .np-controls :is(.btn-icon:active,.np-play:active,.np-play.is-playing) { transform:translateY(2px); box-shadow:inset 0 2px 5px #0007; }
+html[data-skin=hifi] .now-playing .np-controls .btn-icon.active::before { content:""; position:absolute; top:6px; width:16px; height:4px; border-radius:2px; background:#e8391f; box-shadow:0 0 7px #ff5b3d; }
+html[data-skin=hifi] .now-playing[data-view=car] .np-controls .btn-icon { width:clamp(78px,24vw,112px) !important; height:clamp(78px,24vw,112px) !important; }
+html[data-skin=hifi] .now-playing[data-view=car] .np-controls .np-play { width:clamp(94px,29vw,136px) !important; height:clamp(78px,24vw,112px) !important; }
+html[data-skin=hifi] .np-side { border:1px solid #ae8857; border-radius:6px; background:#211914ee; backdrop-filter:none; }
+html[data-skin=hifi] .p-cover { border-radius:50%; box-shadow:0 0 0 4px #111,0 0 0 5px #ae8857; }
+html[data-skin=hifi] .player-bar #btn-play { border-radius:4px; background:linear-gradient(#f0a14a,#c96f22); color:#2a1c12; box-shadow:inset 0 -4px #8e4a12; }
+html[data-skin=hifi] .player-bar #seek-bar { --slider-track-size:12px; --slider-track-radius:2px; --slider-thumb-size:3px; --slider-thumb-height:22px; --slider-thumb-radius:0; --slider-thumb-color:#f0452f; --slider-track-color:#8b7756; --slider-overlay:repeating-linear-gradient(90deg,#1a100a 0 1px,transparent 1px 8px); }
+
+/* ---------- Neon: sol, rejilla y barra por segmentos ---------- */
+html[data-skin=neon] .now-playing { background:linear-gradient(#0b0518,#230b3c 60%,#12061f 60.2%); }
+html[data-skin=neon] .np-backdrop { display:none; }
+html[data-skin=neon] .np-decor i { display:block; }
+html[data-skin=neon] .np-decor i:nth-child(1) {
+  left:50%; bottom:40%; width:min(84vh,126vw); height:min(42vh,63vw); translate:-50% 0; border-radius:999px 999px 0 0; opacity:.5;
+  background:linear-gradient(#ffd45e,#ff4f9b 62%,#b33bea);
+  -webkit-mask:repeating-linear-gradient(0deg,transparent 0 6px,#000 6px 21px); mask:repeating-linear-gradient(0deg,transparent 0 6px,#000 6px 21px);
+}
+html[data-skin=neon] .np-decor i:nth-child(2) {
+  left:-60%; right:-60%; top:60%; height:80%; transform:perspective(320px) rotateX(58deg); transform-origin:top; opacity:.5;
+  background:repeating-linear-gradient(90deg,var(--accent) 0 1px,transparent 1px 58px),repeating-linear-gradient(0deg,var(--accent) 0 1px,transparent 1px 42px);
+}
+html[data-skin=neon] .np-decor i:nth-child(3) { inset:0; background:radial-gradient(74% 62% at 50% 52%,#10091dc7,transparent); }
+html[data-skin=neon] .now-playing[data-cover=skin] .np-cover { border-radius:4px; box-shadow:0 0 0 2px var(--accent),0 0 30px var(--accent-glow),14px 14px 0 -2px #10091d,14px 14px 0 0 #ff4f9b; }
+html[data-skin=neon] .now-playing[data-cover=skin] .np-form { width:min(94cqh,92cqw); }
+html[data-skin=neon] .np-side { border:1px solid var(--accent); border-radius:4px; background:#10091de0; box-shadow:0 0 24px var(--accent-glow); }
+html[data-skin=neon] .np-track-info h2 { font-size:1.55rem; font-weight:800; text-shadow:0 0 18px var(--accent); }
+html[data-skin=neon] .now-playing #np-seek-bar {
+  --slider-track-size:16px; --slider-track-radius:0; --slider-thumb-size:4px; --slider-thumb-height:28px; --slider-thumb-radius:0;
+  --slider-thumb-color:#fff; --slider-track-color:#4a2a68; --slider-overlay:repeating-linear-gradient(90deg,transparent 0 6px,#170a2a 6px 9px); block-size:40px;
+}
+html[data-skin=neon] .np-controls { gap:clamp(6px,2.4vw,18px); padding-block:7px; }
+html[data-skin=neon] .np-controls .np-play { border-radius:10px; rotate:45deg; background:#10091d; color:#fff; box-shadow:0 0 0 2px var(--accent),0 0 22px var(--accent-glow),inset 0 0 16px var(--accent-dim); }
+html[data-skin=neon] .np-controls .np-play svg { rotate:-45deg; }
+html[data-skin=neon] .np-controls .btn-icon.active { filter:drop-shadow(0 0 6px var(--accent)); }
+html[data-skin=neon] :is(.player-bar,.p-cover,.track-thumb,.card-cover-wrap:not(.round)) { border-radius:4px; }
+html[data-skin=neon] .card:hover { box-shadow:0 0 0 1px var(--accent),0 0 22px var(--accent-glow); }
+
+/* ---------- Minimal: cartel tipográfico ---------- */
+html[data-skin=minimal] { --mark:#e5432f; }
+html[data-skin=minimal] .now-playing { background:var(--bg); }
+html[data-skin=minimal] .np-backdrop { display:none; }
+html[data-skin=minimal] .np-decor i:nth-child(1) { display:block; width:min(38vh,78vw); aspect-ratio:1; left:max(-24vw,-170px); top:max(13%,108px); border-radius:50%; background:var(--mark); }
+html[data-skin=minimal] .np-cover { border-radius:0; box-shadow:none; transform:none; }
+html[data-skin=minimal] .np-side { border:0; border-left:2px solid var(--text); border-radius:0; background:var(--bg); box-shadow:none; backdrop-filter:none; }
+html[data-skin=minimal] .np-stage > :is(.np-track-info,.np-progress,.np-controls,.np-extra-actions) { max-width:400px; }
+html[data-skin=minimal] .np-track-info { text-align:left; }
+html[data-skin=minimal] .now-playing :is(.np-media-toggle,#btn-np-look) { background:#262626; }
+html[data-skin=minimal] .np-links { justify-content:flex-start; }
+html[data-skin=minimal] .np-links #np-artist-btn { color:var(--text); }
+html[data-skin=minimal] .np-track-info h2 { font-size:clamp(1.9rem,8.4vw,2.7rem); font-weight:800; line-height:1.02; letter-spacing:-.05em; }
+html[data-skin=minimal] .now-playing #np-seek-bar { --slider-track-size:2px; --slider-track-radius:0; --slider-thumb-size:3px; --slider-thumb-height:20px; --slider-thumb-radius:0; --slider-fill-color:var(--text); --slider-thumb-color:var(--mark); --slider-track-color:#666; }
+html[data-skin=minimal] .np-controls { width:100%; justify-content:space-between; }
+html[data-skin=minimal] .np-controls .np-play { border-radius:50%; background:var(--mark); color:#fff; }
+html[data-skin=minimal] .main h2 { font-weight:800; letter-spacing:-.045em; }
+html[data-skin=minimal] .player-bar { border-top:2px solid var(--text); border-radius:0; }
+html[data-skin=minimal] #btn-play { border-radius:50%; background:var(--mark); color:#fff; }
+html[data-skin=minimal] .nav-btn.active { background:none; box-shadow:inset 3px 0 var(--mark); }
+html[data-skin=minimal] .bottom-nav .nav-btn.active { box-shadow:inset 0 3px var(--mark); }
+@media (max-height:750px) {
+  html[data-skin] .np-track-info h2 { font-size:1.35rem; }
+}
+
+/* ---------- Galería de Apariencia: cada estilo, un reproductor en pequeño ---------- */
+.skin-preview { position:relative; min-height:62px; overflow:hidden; gap:9px; }
+.skin-preview i { flex:none; width:38px; height:38px; border-radius:9px; background:linear-gradient(140deg,var(--accent),#ffffff80); }
+.skin-preview b { height:5px; border:0; border-radius:9px; background:linear-gradient(90deg,var(--accent) 55%,#ffffff40 0); }
+.skin-preview b::before { width:17px; height:17px; margin:14px auto 0; border-radius:50%; background:var(--text); }
+.skin-preview b { margin-bottom:22px; }
+.skin-preview[data-skin=material] { background:radial-gradient(circle at 12% 0,#6d5b8c80 42%,transparent 43%),var(--bg); }
+.skin-preview[data-skin=material] i { border-radius:12px 12px 12px 22px; }
+.skin-preview[data-skin=material] b { height:9px; margin-bottom:18px; }
+.skin-preview[data-skin=material] b::before { width:28px; border-radius:7px; background:var(--accent); }
+.skin-preview[data-skin=crystal] { background:radial-gradient(circle at 86% 18%,#ffffff66,#ffffff14 24%,transparent 25%),radial-gradient(circle at 10% 90%,#7fd4ff66,transparent 50%),var(--bg); }
+.skin-preview[data-skin=crystal] i { box-shadow:0 0 0 1px #fffa,0 0 0 4px #fff2; }
+.skin-preview[data-skin=amoled] i { width:46px; height:62px; margin:-8px 0 -8px -8px; border-radius:0; background:linear-gradient(90deg,var(--accent),#000); }
+.skin-preview[data-skin=amoled] b { height:2px; }
+.skin-preview[data-skin=nordic] { background:linear-gradient(172deg,transparent 68%,#0d1a22 69%),linear-gradient(112deg,transparent 20%,#62d9b366 45%,transparent 66%),var(--bg); }
+.skin-preview[data-skin=nordic] i { width:32px; border-radius:20px 20px 4px 4px; }
+.skin-preview[data-skin=nordic] b { height:2px; }
+.skin-preview[data-skin=hifi] { background:repeating-linear-gradient(90deg,#0003 0 1px,transparent 1px 8px),#4a2e1c; }
+.skin-preview[data-skin=hifi] i { border-radius:50%; background:radial-gradient(circle,var(--accent) 30%,#111 32% 46%,#333 48%,#111 52%); }
+.skin-preview[data-skin=hifi] b { height:9px; margin-bottom:18px; border-radius:1px; background:linear-gradient(90deg,transparent 54%,#f0452f 55% 59%,transparent 60%),#f3e3bd; }
+.skin-preview[data-skin=hifi] b::before { width:24px; border-radius:2px; background:#e08a35; }
+.skin-preview[data-skin=neon] { background:linear-gradient(transparent 66%,#ff4f9b 67% 69%,transparent 70%),radial-gradient(circle at 50% 66%,#ff7d8c99 36%,transparent 37%),var(--bg); }
+.skin-preview[data-skin=neon] i { border-radius:2px; box-shadow:0 0 10px var(--accent); }
+.skin-preview[data-skin=neon] b::before { width:13px; height:13px; border-radius:2px; rotate:45deg; }
+.skin-preview[data-skin=minimal] { background:radial-gradient(circle at 14% 10%,#e5432f 34%,transparent 35%),var(--bg); }
+.skin-preview[data-skin=minimal] i { border-radius:0; background:#ddd; }
+.skin-preview[data-skin=minimal] b { height:2px; background:#fff; }
+.skin-preview[data-skin=minimal] b::before { background:#e5432f; }
+
+/* ---------- Resto de la app ---------- */
+html[data-skin] .home-hero { background:linear-gradient(120deg,var(--panel),color-mix(in srgb,var(--panel) 72%,var(--accent))); border-radius:var(--curve); }
+html[data-skin=crystal] .home-hero { background:linear-gradient(120deg,#ffffff1c,var(--accent-dim)); border-color:#ffffff40; }
+html[data-skin=amoled] .home-hero { background:linear-gradient(100deg,#000 30%,var(--accent-dim)); }
+html[data-skin=minimal] .home-hero { background:radial-gradient(circle at 88% 40%,var(--mark) 0 min(190px,32%),transparent calc(min(190px,32%) + 1px)),var(--panel); border:0; }
+@media (max-width:820px) {
+  html[data-skin=material] .bottom-nav .nav-btn.active { background:none; }
+  html:is([data-skin=material],[data-skin=crystal]) .player-bar { border-radius:22px 22px 0 0; }
+}

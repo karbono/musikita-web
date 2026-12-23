@@ -279,6 +279,31 @@ class TestWebUI(unittest.TestCase):
         self.assertIsNone(re.search(r"font-weight\s*:\s*(700|800|900|bold|bolder)", css))
         self.assertNotIn("background-clip: text", css)
 
+    def test_now_playing_views_and_cover_shapes(self):
+        with self.client.get("/") as resp:
+            html = resp.get_data(as_text=True)
+        for token in ('id="np-form"', 'id="np-ring"', 'popovertarget="np-look"', "/skins.css"):
+            self.assertIn(token, html)
+        with self.client.get("/static/stage.js") as resp:
+            stage = resp.get_data(as_text=True)
+        with self.client.get("/static/skins.css") as resp:
+            css = resp.get_data(as_text=True)
+        # Cada forma y vista ofrecida tiene icono y diseño propios.
+        for block, attr in (("VIEWS", "view"), ("COVERS", "cover")):
+            body = re.search(r"export const %s = \{(.*?)\};" % block, stage, re.S).group(1)
+            ids = re.findall(r"(\w+):\"", body)
+            self.assertGreaterEqual(len(ids), 4)
+            for name in ids:
+                self.assertIn(f".np-pick-{name} ", css)
+                if name not in ("classic", "skin"):
+                    self.assertIn(f"[data-{attr}={name}]", css)
+        for skin in ("material", "crystal", "amoled", "nordic", "hifi", "neon", "minimal"):
+            self.assertIn(f"html[data-skin={skin}] .np-controls", css)
+            self.assertIn(f".skin-preview[data-skin={skin}]", css)
+        with self.client.get("/static/sw.js") as resp:
+            worker = resp.get_data(as_text=True)
+        self.assertIn('"skins.css", "stage.js"', worker)
+
     def test_scenes_and_visual_assets(self):
         with self.client.get("/") as resp:
             self.assertIn('id="ambient-images"', resp.get_data(as_text=True))

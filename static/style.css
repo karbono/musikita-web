@@ -1082,6 +1082,8 @@ body.is-playing .np-cover {
 input[type="range"] {
   --slider-track-size: 5px;
   --slider-thumb-size: 13px;
+  --slider-thumb-height: var(--slider-thumb-size);
+  --slider-overlay: linear-gradient(transparent, transparent);
   --slider-track-radius: 999px;
   --slider-thumb-radius: 50%;
   --slider-track-color: #364056;
@@ -1133,7 +1135,7 @@ input[type="range"]::-webkit-slider-runnable-track {
   block-size: var(--slider-track-size);
   border: 0;
   border-radius: var(--slider-track-radius);
-  background: linear-gradient(
+  background: var(--slider-overlay), linear-gradient(
     var(--slider-direction),
     var(--slider-fill-color) var(--slider-progress),
     var(--slider-track-color) var(--slider-progress)
@@ -1144,9 +1146,9 @@ input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   inline-size: var(--slider-thumb-size);
-  block-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-height);
   margin-block-start: calc(
-    (var(--slider-track-size) - var(--slider-thumb-size)) / 2
+    (var(--slider-track-size) - var(--slider-thumb-height)) / 2
   );
   border: 0;
   border-radius: var(--slider-thumb-radius);
@@ -1158,18 +1160,18 @@ input[type="range"]::-moz-range-track {
   block-size: var(--slider-track-size);
   border: 0;
   border-radius: var(--slider-track-radius);
-  background: var(--slider-track-color);
+  background: var(--slider-overlay), var(--slider-track-color);
 }
 
 input[type="range"]::-moz-range-progress {
   block-size: var(--slider-track-size);
   border-radius: var(--slider-track-radius);
-  background: var(--slider-fill-color);
+  background: var(--slider-overlay), var(--slider-fill-color);
 }
 
 input[type="range"]::-moz-range-thumb {
   inline-size: var(--slider-thumb-size);
-  block-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-height);
   border: 0;
   border-radius: var(--slider-thumb-radius);
   background: var(--slider-thumb-color);

@@ -3,6 +3,7 @@ import { inspectCollection, newTracks } from "./insights.js";
 import { getAuth, setAuth, clearAuth, restoreAuth, takeLegacyAccount, userKey, sub, ytm, coverUrl, conAuth, apiJson } from "./api.js";
 import * as player from "./player.js";
 import { icon, esc, mountRows, scrollToRow, retry, read, write } from "./widgets.js";
+import { refreshStage, closeLook } from "./stage.js";
 let atmosphere, THEME_PRESETS, SCENES, SKINS, plainSkin, scheduledSkin;
 const FAMILIAS = [
   { label: "Mix general", value: "" },
@@ -513,6 +514,7 @@ function renderNowPlaying(st) {
   const npRep = document.getElementById("np-repeat");
   const npLike = document.getElementById("np-like");
 
+  document.getElementById("np-note").textContent = track?.title || "MusiKita";
   if (track) {
     npTitle.textContent = track.title || "—";
     npArtBtn.textContent = track.artist || "—";
@@ -626,6 +628,7 @@ document.addEventListener("fullscreenchange",()=>{
 function openNowPlaying() {
   if (!npView) return;
   npView.classList.remove("hidden");
+  refreshStage();
   import("./videoclip.js").then(({ initVideoclip }) => initVideoclip({ toast }))
     .catch(() => toast("No se pudo cargar el vídeo"));
   document.getElementById("btn-now-playing")?.classList.add("active");
@@ -640,6 +643,7 @@ function closeNowPlaying() {
     document.exitFullscreen().catch(()=>{});
   }
   roomMode(false);
+  closeLook();
   npView.classList.add("hidden");
   document.getElementById("btn-now-playing")?.classList.remove("active");
 }
