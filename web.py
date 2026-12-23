@@ -3242,6 +3242,7 @@ def ui_sw():
 # volcado a SYNC_DIR/<usuario>.json. Dispositivos y comandos solo en memoria.
 SYNC_DIR = Path(os.environ.get("YTM_SYNC_DIR") or (config.STATE_DIR / "sync"))
 SYNC_VIVO = 15            # s: un dispositivo sin latido mas tiempo ya no cuenta
+SYNC_CADA_MAX = 60        # s: mayor espera entre latidos que puede declarar un movil para ahorrar bateria
 SYNC_OLVIDO = 600         # s: pasado esto se borra el dispositivo y sus comandos
 SYNC_MAX_COLA = 500
 SYNC_MAX_CMDS = 50
@@ -3300,22 +3301,28 @@ def _sync_limpiar(reg, ahora):
 
 
 def _sync_vivo(reg, dev, ahora):
+    """Vivo mientras no falte al latido que el mismo anuncio (`cada`), con SYNC_VIVO de margen."""
     info = reg["disp"].get(dev)
-    return bool(info) and ahora - info["visto"] <= SYNC_VIVO
+    return bool(info) and ahora - info["visto"] <= SYNC_VIVO + info.get("cada", 0)
 
 
 def _sync_activo(reg, ahora):
     return reg["activo"] if reg["activo"] and _sync_vivo(reg, reg["activo"], ahora) else None
 
 
-def _sync_respuesta(reg, ahora, comandos=None):
+def _sync_respuesta(reg, ahora, comandos=None, breve_para=None):
+    """`breve_para`: dispositivo que no quiere de vuelta la cola que el mismo mando."""
     activo = _sync_activo(reg, ahora)
     disp = [{"dev": d, "nombre": i["nombre"], "tipo": i["tipo"], "activo": d == activo,
              "visto_hace": round(ahora - i["visto"], 1)}
-            for d, i in reg["disp"].items() if ahora - i["visto"] <= SYNC_VIVO]
+            for d, i in reg["disp"].items() if _sync_vivo(reg, d, ahora)]
     disp.sort(key=lambda x: (not x["activo"], x["nombre"].lower(), x["dev"]))
-    return {"v": reg["v"], "activo": activo, "estado": reg["estado"], "dispositivos": disp,
-            "comandos": comandos or [], "ahora": ahora}
+    estado = reg["estado"]
+    if breve_para and estado and estado.get("dev") == breve_para:
+        estado = {k: v for k, v in estado.items() if k != "cola"}
+        estado["colaN"] = len(reg["estado"].get("cola") or [])
+    return {"v": reg["v"], "activo": activo, "estado": estado, "dispositivos": disp,
+            "comandos": comandos or [], "ahora": ahora, "cadaMax": SYNC_CADA_MAX}
 
 
 def _sync_encolar(reg, dev, accion, args):
@@ -3462,6 +3469,7 @@ def sync_latido():
         return jsonify({"error": "tipo no valido"}), 400
     nombre = _sync_texto(datos.get("nombre"), 40) or ("Navegador" if tipo == "web" else "Móvil")
     activo = datos.get("activo") is True
+    cada = _sync_num(datos.get("cada"), 0, SYNC_CADA_MAX, 0)
     estado = None
     if activo and datos.get("estado") is not None:
         estado = _sync_estado(datos["estado"])
@@ -3471,7 +3479,7 @@ def sync_latido():
     with _sync_lock:
         reg = _sync_registro(user)
         _sync_limpiar(reg, ahora)
-        reg["disp"][dev] = {"nombre": nombre, "tipo": tipo, "visto": ahora}
+        reg["disp"][dev] = {"nombre": nombre, "tipo": tipo, "visto": ahora, "cada": cada}
         pendientes = reg["cmds"].get(dev, [])
         desplazado = any(c["accion"] == "soltar" for c in pendientes)
         actual = _sync_activo(reg, ahora)
@@ -3499,7 +3507,8 @@ def sync_latido():
             reg["sucio"] = True
             _sync_volcar(user, reg, forzar=cambio_importante)
         comandos = reg["cmds"].pop(dev, [])
-        return jsonify(_sync_respuesta(reg, ahora, comandos))
+        breve = dev if datos.get("breve") is True else None
+        return jsonify(_sync_respuesta(reg, ahora, comandos, breve))
 
 
 @app.post("/api/sync/comando")

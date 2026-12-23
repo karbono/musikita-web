@@ -172,6 +172,36 @@ class TestLatidoEstado(SyncBase):
         self.assertEqual(j["estado"]["songId"], "s1")
         self.assertEqual(j["estado"]["nombre"], A)    # dispositivo que lo dejo
 
+    def _post(self, dev, **extra):
+        return self.c.post("/api/sync/latido" + self.q(),
+                           json={"dev": dev, "nombre": dev, "tipo": "apk", "activo": True, **extra}).get_json()
+
+    def test_cada_alarga_la_vida_solo_lo_anunciado(self):
+        self.assertEqual(self._post(A, estado=estado(), cada=30)["cadaMax"], web.SYNC_CADA_MAX)
+        info = web._sync["ana"]["disp"][A]
+        info["visto"] -= web.SYNC_VIVO + 20
+        j = self.estado_get().get_json()
+        self.assertEqual((j["activo"], len(j["dispositivos"])), (A, 1))
+        self.assertEqual(self.comando(A, "pause").status_code, 200)
+        info["visto"] -= 15
+        self.assertIsNone(self.estado_get().get_json()["activo"])
+        # sin anunciarlo, o con un valor absurdo, nunca pasa del maximo
+        self._post(A, estado=estado())
+        self.assertEqual(web._sync["ana"]["disp"][A]["cada"], 0)
+        self._post(A, estado=estado(), cada=99999)
+        self.assertEqual(web._sync["ana"]["disp"][A]["cada"], web.SYNC_CADA_MAX)
+        self._post(A, estado=estado(), cada="x")
+        self.assertEqual(web._sync["ana"]["disp"][A]["cada"], 0)
+
+    def test_breve_no_devuelve_la_cola_propia_pero_si_la_de_otro(self):
+        j = self._post(A, estado=estado(cola=["a", "b"], indice=0, song="a"), breve=True)
+        self.assertNotIn("cola", j["estado"])
+        self.assertEqual(j["estado"]["colaN"], 2)
+        self.assertEqual(self.estado_get().get_json()["estado"]["cola"], ["a", "b"])
+        self.assertNotIn("colaN", self.estado_get().get_json()["estado"])
+        j = self._post(B, estado=estado("z", pausado=True, cola=["z"]), breve=True)
+        self.assertEqual(j["estado"]["cola"], ["a", "b"])
+
     def test_sin_cola_se_conserva_la_anterior_del_mismo_dispositivo(self):
         self.latido(A, activo=True, est=estado(cola=["a", "b", "c"], indice=2, song="c"))
         j = self.latido(A, activo=True, est=estado(cola=None, indice=2, song="c", pos=50)).get_json()
