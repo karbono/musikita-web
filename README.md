@@ -197,6 +197,14 @@ docker compose up -d --build
 ./install.sh --update
 ```
 
+**Aviso y botón en la web:** el servidor compara sus ficheros con este repositorio cada 12 horas. Si hay cambios, el administrador ve un aviso y la lista de novedades en *Ajustes > Cuenta*, donde también puede buscarlas a mano. Para actualizar desde ahí con un botón, instala una vez el vigilante en el anfitrión (vale para Docker Compose y para `install.sh`):
+
+```bash
+sudo deploy/actualizador.sh install
+```
+
+El contenedor no necesita acceso a Docker: solo deja un aviso en `data/` y el anfitrión ejecuta los mismos pasos de arriba. Si la imagen nueva no se construye, sigue funcionando la anterior. Se quita con `sudo deploy/actualizador.sh uninstall`. Con `MUSIKITA_UPDATE_CHECK=0` no se consulta GitHub.
+
 Además, conviene mantener `yt-dlp` al día periódicamente (`pip install -U yt-dlp` o reconstruir la imagen Docker), ya que los proveedores externos cambian con frecuencia.
 
 ---

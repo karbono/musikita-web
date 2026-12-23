@@ -674,3 +674,23 @@ html[data-skin=minimal] :is(.player-bar,.card,.sidebar) { border-color:transpare
 }
 @keyframes record-spin { to { rotate:360deg; } }
 .lyric-translation { display:block; font-size:.72em; line-height:1.45; color:var(--muted); }
+
+/* Versión y novedades */
+.has-update { position:relative; }
+.has-update::after {
+  content:""; position:absolute; top:7px; right:7px; width:9px; height:9px; border-radius:50%;
+  background:var(--accent); box-shadow:0 0 0 2px var(--bg);
+}
+#set-version { margin-top:26px; }
+.upd { display:grid; gap:12px; padding:14px 16px; border:1px solid var(--border); border-radius:14px; background:var(--surface); }
+.upd-new { border-color:var(--accent); }
+.upd p { margin:4px 0 0; color:var(--muted); font-size:.88rem; }
+.upd ul { margin:0; padding:0; list-style:none; display:grid; gap:8px; }
+.upd li { font-size:.9rem; overflow-wrap:anywhere; }
+.upd li small { display:block; color:var(--muted); }
+.upd-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.upd-actions a { color:var(--text); }
+.upd-actions > * { display:inline-flex; align-items:center; gap:6px; min-height:44px; text-decoration:none; }
+.upd-cmd { display:flex; align-items:center; gap:8px; }
+.upd-cmd code { flex:1; min-width:0; padding:10px; border-radius:8px; background:#0005; font-size:.8rem; user-select:all; }
+.upd-cmd button { min-height:44px; flex:none; }

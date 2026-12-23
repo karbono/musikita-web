@@ -28,6 +28,7 @@ import requests
 from ytmusicapi import YTMusic
 
 import config
+import actualizar
 import videoclip
 
 import cache_video
@@ -3655,6 +3656,10 @@ catalogo.register(
     app_auth=lambda: auth_peticion() if usuario_verificado() else None,
 )
 fiesta.register(app)
+
+# Se busca al llamar: usuario_verificado es el de la petición en curso.
+actualizar.registrar(app, lambda: usuario_verificado())
+
 
 if __name__ == "__main__":
     from waitress import serve

@@ -3530,6 +3530,7 @@ function openSettingsModal(opts = {}) {
           <h3>Tu actividad</h3>
           <button class="set-row" data-activity="history">${fila("clock","Historial","Vuelve a lo último que has escuchado.")}${icon("arrow")}</button>
           <button class="set-row" data-activity="stats">${fila("chart","Mis cifras","Tus artistas y temas más escuchados.")}${icon("arrow")}</button>
+          <div id="set-version" hidden></div>
           <h3>Sesión</h3>
           <p class="set-hint">Dura hasta 7 días o hasta que se reinicie el servidor. Al salir, tu cola, historial y listas inteligentes se conservan en este navegador.</p>
           <button id="set-logout">Cerrar sesión</button>
@@ -3562,6 +3563,7 @@ function openSettingsModal(opts = {}) {
   const collect = ({skin,night,start,end,preset,scene,bgMode,audioReactive}) =>
     ({skin,night,start,end,preset,scene,bgMode,audioReactive});
   editHome(get("home-order"));
+  import("./updates.js").then(({ mountUpdates }) => mountUpdates(get("set-version"))).catch(() => {});
   const initialSkin = collect(app);
   const saved = read(appearanceKey,[]);
   let favorites = Array.isArray(saved) ? saved.filter(f=>f && typeof f.name==="string" &&
@@ -3768,6 +3770,7 @@ async function boot() {
   }
   import("./sync.js").then(({ initSync }) => initSync({ toast, onTick: updateActiveLyricLine }))
     .catch(() => toast("No se pudo conectar con otros dispositivos"));
+  import("./updates.js").then(({ initUpdates }) => initUpdates({ toast })).catch(() => {});
   refreshDlBadge();
   refreshSidebarPlaylists();
   handleRoute();
