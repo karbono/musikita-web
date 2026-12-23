@@ -37,6 +37,16 @@ export function ringFraction(x, y, box) {
 let view, form, panel, button, look;
 const storeKey = () => userKey("np-look");
 
+export const coverButtons = () => Object.entries(COVERS).map(([id, name]) =>
+  `<button type="button" data-np-pick="cover" value="${id}"><i class="np-pick-${id}" aria-hidden="true"></i>${name}</button>`).join("");
+export const currentLook = () => cleanLook(read(storeKey(), {}));
+export function setLook(patch) {
+  look = cleanLook({ ...currentLook(), ...patch });
+  write(storeKey(), look);
+  if (view) paint();
+  return look;
+}
+
 function paint() {
   view.dataset.view = look.view;
   view.dataset.cover = coverFor(look, document.documentElement.dataset.skin);
@@ -68,13 +78,11 @@ export function refreshStage() {
     const options = (kind, list) => Object.entries(list).map(([id, name]) =>
       `<button type="button" data-np-pick="${kind}" value="${id}"><i class="np-pick-${id}" aria-hidden="true"></i>${name}</button>`).join("");
     document.getElementById("np-look-views").innerHTML = options("view", VIEWS);
-    document.getElementById("np-look-list").innerHTML = options("cover", COVERS);
+    document.getElementById("np-look-list").innerHTML = coverButtons();
     panel.addEventListener("click", e => {
       const option = e.target.closest("[data-np-pick]");
       if (!option) return;
-      look = cleanLook({ ...look, [option.dataset.npPick]: option.value });
-      write(storeKey(), look);
-      paint();
+      setLook({ [option.dataset.npPick]: option.value });
     });
     panel.addEventListener("toggle", e => button.setAttribute("aria-expanded", String(e.newState === "open")));
     // Esc cierra primero este menú, no Ahora suena.
@@ -90,7 +98,7 @@ export function refreshStage() {
     new MutationObserver(paint).observe(document.documentElement, { attributes:true, attributeFilter:["data-skin"] });
     new MutationObserver(progress).observe(document.getElementById("np-seek-bar"), { attributes:true, attributeFilter:["style"] });
   }
-  look = cleanLook(read(storeKey(), {}));
+  look = currentLook();
   paint();
   progress();
 }

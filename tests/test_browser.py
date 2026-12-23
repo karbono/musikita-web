@@ -206,7 +206,7 @@ def test_arranque_y_recursos_versionados(client):
     scripts = {}
     for name in ("app.js", "api.js", "player.js", "widgets.js", "style.css", "view.css",
                  "sync.js", "atmosphere.js", "listening.js", "library.js", "search.js", "explore.js",
-                 "videoclip.js", "party.js", "qr.js", "insights.js", "karaoke.js", "stage.js", "skins.css", "updates.js"):
+                 "videoclip.js", "party.js", "qr.js", "insights.js", "karaoke.js", "stage.js", "skins.css", "updates.js", "guide.js"):
         with client.get(f"/static/{version}/{name}") as res:
             assert res.status_code == 200
             assert res.data == (web.STATIC_DIR / name).read_bytes()

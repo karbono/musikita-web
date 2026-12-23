@@ -17,6 +17,8 @@ globalThis.localStorage = {
 };
 
 const apiMock = {
+  created: [], updated: [],
+  createHandler: () => ({ playlist: { id: "pl1" } }),
   mezclaCalls: [],
   mezclaHandler: async () => ({ temas: [] }),
   searchHandler: async () => ({ song: [] }),
@@ -34,7 +36,8 @@ export const sub = {
   scrobble: async () => {},
   search: (...a) => m.searchHandler(...a),
   song: async (id) => ({ id, title: id, artist: "Art" }),
-  createPlaylist: async () => {},
+  createPlaylist: async (...a) => { m.created.push(a); return m.createHandler(); },
+  updatePlaylist: async (...a) => { m.updated.push(a); },
 };
 export const ytm = {
   mezcla: (p) => {
@@ -312,4 +315,62 @@ test("añadir radio conserva tema y cola, deduplica y descarta respuestas tardí
   await p.continueWithRadio(p.state.queue[0]);
   assert.deepEqual(p.state.queue.map(t=>t.id),["E"]);
   assert.equal(p.preparingRadio(),false);
+});
+
+function songs(n, from = 1) {
+  return Array.from({ length: n }, (_, k) => ({ id:`yt${from+k}`, titulo:`Song ${from+k}`, artista:`Art ${from+k}`, ya:true }));
+}
+const settle = () => new Promise(r => setTimeout(r, 40));
+function prepareRadio(total) {
+  apiMock.created.length = apiMock.updated.length = apiMock.mezclaCalls.length = 0;
+  apiMock.createHandler = () => ({ playlist: { id: "pl1" } });
+  apiMock.searchHandler = async q => {
+    const m = String(q).match(/^Song (\d+) (.*)$/);
+    return { song: m ? [{ id:`nav${m[1]}`, title:`Song ${m[1]}`, artist:m[2] }] : [] };
+  };
+  apiMock.mezclaHandler = async () => ({ temas:[{ id:"yt0", titulo:"Seed", artista:"Seed Art", ya:true }, ...songs(total)] });
+  p.startRadioFromSong({ id:"seed", title:"Seed", artist:"Seed Art" });
+}
+
+test("la radio para en el largo elegido y no pide más", async () => {
+  p.setQueueOptions({ radioLength:25, radioSave:"manual" });
+  prepareRadio(40);
+  await settle();
+  assert.equal(p.state.queue.length, 25);
+  const calls = apiMock.mezclaCalls.length;
+  p.state.index = 24;
+  await p.maybeRefill();
+  assert.equal(apiMock.mezclaCalls.length, calls);
+  assert.equal(apiMock.created.length, 0);
+  p.setQueueOptions({ radioLength:0 });
+});
+
+test("guardar todas crea una sola lista desde la segunda canción y la amplía", async () => {
+  p.setQueueOptions({ radioSave:"auto" });
+  prepareRadio(3);
+  await settle();
+  assert.equal(apiMock.created.length, 0);
+  p.nextTrack();
+  await settle();
+  assert.equal(apiMock.created.length, 1);
+  assert.match(apiMock.created[0][0], /^Radio: Seed · \d+\/\d+$/);
+  assert.deepEqual(apiMock.created[0][1], ["seed","nav1","nav2","nav3"]);
+  assert.equal(p.state.radioSaved, true);
+  apiMock.mezclaHandler = async () => ({ temas:songs(1, 30) });
+  p.nextTrack();
+  await settle();
+  assert.equal(apiMock.created.length, 1);
+  assert.deepEqual(apiMock.updated[0], ["pl1", { songIdToAdd:["nav30"] }]);
+  p.setQueueOptions({ radioSave:"manual" });
+});
+
+test("si el servidor rechaza la lista no insiste en cada canción", async () => {
+  p.setQueueOptions({ radioSave:"auto" });
+  prepareRadio(6);
+  apiMock.createHandler = () => { throw new Error("no"); };
+  await settle();
+  p.nextTrack(); await settle();
+  p.nextTrack(); await settle();
+  assert.equal(apiMock.created.length, 1);
+  p.setQueueOptions({ radioSave:"manual" });
 });

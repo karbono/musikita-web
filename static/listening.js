@@ -30,16 +30,30 @@ function database() {
 }
 
 async function archive(queue,index,seconds) {
+  const keep = player.state.settings.keptQueues ?? 12;
+  if (!keep) return;
   const user = userKey("queues");
   const entry = { user, time:Date.now(), index, seconds, tracks:queue.map(player.normalizeSong) };
   const db = await database();
   return new Promise((resolve,reject) => {
     const tx = db.transaction("history","readwrite");
     const store = tx.objectStore("history");
-    store.add(entry);
     const keys = store.index("user").getAllKeys(user);
     keys.onsuccess = () => {
-      for (const id of keys.result.slice(0,-12)) store.delete(id);
+      const last = keys.result.at(-1);
+      const save = () => {
+        store.add(entry);
+        for (const id of keys.result.slice(0, Math.max(0, keys.result.length + 1 - keep))) store.delete(id);
+      };
+      if (last === undefined) return save();
+      const previous = store.get(last);
+      // La misma cola otra vez ocupa el sitio de su copia anterior.
+      previous.onsuccess = () => {
+        const same = previous.result?.tracks.length === entry.tracks.length &&
+          previous.result.tracks.every((t,i) => t.id === entry.tracks[i].id);
+        if (same) { store.delete(last); keys.result.pop(); }
+        save();
+      };
     };
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error);
@@ -118,10 +132,15 @@ export function saveHistoryEntry(ui, entry, trigger) {
 }
 
 export async function historyView(ui) {
+  const keep = player.state.settings.keptQueues ?? 12;
   ui.main.innerHTML = `<div class="section intro">
     <button class="hero-back" data-back>${icon("back",15)} Volver</button><h1>Historial de colas</h1>
-    <p class="muted">Las 12 últimas colas que has sustituido o vaciado en este navegador.</p></div>
-    <div class="stack" id="history-rows"></div>`;
+    <p class="muted">${keep ? `Las ${keep} últimas colas que has sustituido o vaciado en este navegador.` :
+      "Las colas nuevas no se guardan. Las que ya están aquí siguen hasta que las borres."}
+      <button class="link-btn" id="history-settings">Cambiar</button></p></div>
+    <div class="stack" id="history-rows"></div>
+    <button class="btn-sm" id="history-clear" hidden>Vaciar historial</button>`;
+  document.getElementById("history-settings").onclick = () => ui.settings({ tab:"reproduccion" });
   const root = document.getElementById("history-rows");
   try {
     const db = await database();
@@ -132,6 +151,17 @@ export async function historyView(ui) {
     });
     if (!root.isConnected) return;
     if (!entries.length) root.innerHTML = '<p class="empty-state">Todavía no hay colas anteriores.</p>';
+    const clear = document.getElementById("history-clear");
+    clear.hidden = !entries.length;
+    clear.onclick = () => {
+      if (!confirm("¿Vaciar el historial? Las listas guardadas se quedan.")) return;
+      const tx = db.transaction("history","readwrite");
+      const store = tx.objectStore("history");
+      const keys = store.index("user").getAllKeys(userKey("queues"));
+      keys.onsuccess = () => keys.result.forEach(id => store.delete(id));
+      tx.oncomplete = () => { ui.toast("Historial vacío"); if (root.isConnected) historyView(ui); };
+      tx.onabort = () => ui.toast("No se pudo vaciar el historial");
+    };
     for (const entry of entries) {
       const song = entry.tracks[entry.index];
       if (!song) continue;

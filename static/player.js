@@ -13,6 +13,11 @@ const RADIO_LOOKAHEAD_REFILL = 10;
 const RADIO_MAX_EXCLUIR = 120;
 const RADIO_MAX_REFILL_ATTEMPTS = 3;
 const RADIO_FAIL_COOLDOWN_MS = 15000;
+// Mismas opciones que la app. 0 en el largo es «sin fin» y en el historial, «ninguna».
+export const RADIO_LENGTHS = [25, 50, 100, 0];
+export const MIX_LENGTHS = [20, 30, 50, 100];
+export const KEPT_QUEUES = [0, 12, 30, 50];
+const QUEUE_DEFAULTS = { radioLength: 0, radioSave: "manual", mixLength: 50, keptQueues: 12 };
 const QUEUE_PERSIST_MAX = 150;
 
 const hasDom = typeof document !== "undefined";
@@ -20,9 +25,13 @@ const storage = typeof localStorage !== "undefined" ? localStorage : null;
 
 function loadSettings() {
   try {
-    return { autoRadio: true, volume: 1, ...JSON.parse(storage?.getItem(SETTINGS_KEY) || "{}") };
+    const saved = { ...QUEUE_DEFAULTS, autoRadio: true, volume: 1, ...JSON.parse(storage?.getItem(SETTINGS_KEY) || "{}") };
+    for (const [key, list] of [["radioLength", RADIO_LENGTHS], ["mixLength", MIX_LENGTHS], ["keptQueues", KEPT_QUEUES], ["radioSave", ["manual", "auto"]]]) {
+      if (!list.includes(saved[key])) saved[key] = QUEUE_DEFAULTS[key];
+    }
+    return saved;
   } catch {
-    return { autoRadio: true, volume: 1 };
+    return { ...QUEUE_DEFAULTS, autoRadio: true, volume: 1 };
   }
 }
 
@@ -98,6 +107,8 @@ export const state = {
   radioLastFailAt: 0,
   radioSaved: false,
   radioStatus: "",
+  radioCount: 1,     // canciones de esta radio, contando la primera
+  radioList: null,   // { id, ids } de la lista creada por «Guardar radios: todas»
   mixupFamily: "",
   mixupBusy: false,
   preview: null,     // { videoId, title, artist }
@@ -254,6 +265,8 @@ export function saveQueueState({ passive = false } = {}) {
       index: savedIndex,
       mode: state.mode === "radio" || state.mode === "mixup" ? state.mode : "normal",
       radioSeed: state.mode === "radio" ? state.radioSeed : null,
+      radioCount: state.radioCount,
+      radioList: state.mode === "radio" ? state.radioList : null,
       mixupFamily: state.mixupFamily,
       time: Math.floor(audio?.currentTime || 0),
     });
@@ -271,6 +284,9 @@ export function restoreQueueState() {
     state.index = Math.max(0, Math.min(saved.index || 0, saved.queue.length - 1));
     state.mode = saved.mode || "normal";
     state.radioSeed = state.mode === "radio" ? (saved.radioSeed || null) : null;
+    state.radioCount = Number(saved.radioCount) || saved.queue.length;
+    state.radioList = state.mode === "radio" ? saved.radioList || null : null;
+    state.radioSaved = Boolean(state.radioList?.id);
     state.radioPending = [];
     state.radioSeen = new Set(saved.queue.map((t) => trackKey(t.artist, t.title)));
     state.radioSeenIds = [];
@@ -303,6 +319,63 @@ function notify() {
 export function subscribe(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+export function setQueueOptions(patch) {
+  Object.assign(state.settings, patch);
+  saveSettings(state.settings);
+  notify();
+  if ("radioLength" in patch) maybeRefill();
+}
+
+// Canciones que aún caben en la radio según el largo elegido.
+function radioRoom() {
+  const max = state.settings.radioLength;
+  return max ? Math.max(0, max - state.radioCount) : Infinity;
+}
+function radioLabel() {
+  return radioRoom() ? `Radio infinita (${state.queue.length} temas)` : `Radio completa (${state.queue.length} temas)`;
+}
+function addToRadio(song) {
+  state.queue.push(song);
+  state.radioCount++;
+  state.radioSaved = false;
+}
+
+// «Guardar radios: todas»: la lista nace al llegar a la segunda canción y crece con la radio.
+let savingRadio = false;
+async function autoSaveRadio() {
+  if (savingRadio || remote || state.mode !== "radio" || state.settings.radioSave !== "auto") return;
+  const current = state.queue[state.index];
+  if (!state.radioList && (!current || current.id === state.radioSeed?.id)) return;
+  if (state.radioList?.failed) return;
+  const runId = radioRunId;
+  savingRadio = true;
+  try {
+    if (!state.radioList) {
+      const now = new Date();
+      const ids = state.queue.map(t => t.id);
+      const name = `Radio: ${state.radioSeed?.title || current.title} · ${now.getDate()}/${now.getMonth() + 1}`;
+      const list = (await sub.createPlaylist(name, ids))?.playlist?.id;
+      if (runId !== radioRunId) return;
+      state.radioList = list ? { id: list, ids } : { failed: true };
+    } else {
+      const { id, ids } = state.radioList;
+      const fresh = state.queue.map(t => t.id).filter(song => !ids.includes(song));
+      if (fresh.length) {
+        await sub.updatePlaylist(id, { songIdToAdd: fresh });
+        ids.push(...fresh);
+      }
+      if (runId !== radioRunId) return;
+    }
+    state.radioSaved = !state.radioList.failed;
+    saveQueueState({ passive: true });
+    notify();
+  } catch {
+    if (runId === radioRunId) state.radioList = { failed: true };   // un intento por radio
+  } finally {
+    savingRadio = false;
+  }
 }
 
 export function setAutoRadio(val) {
@@ -355,6 +428,8 @@ function resetRadioTracking() {
   state.radioBusy = false;
   state.radioDownloading = false;
   state.radioLastFailAt = 0;
+  state.radioCount = 1;
+  state.radioList = null;
 }
 
 function playIndex(idx, { passive = false } = {}) {
@@ -378,6 +453,7 @@ function playIndex(idx, { passive = false } = {}) {
   notify();
   saveQueueState({ passive });
   maybeRefill();
+  void autoSaveRadio();
 }
 
 export function playQueue(tracks, startIndex = 0) {
@@ -496,7 +572,9 @@ export async function continueWithRadio(track) {
     setRadioSeed(track);
     state.radioSeen = seen;
     state.radioSeenIds = [...videos];
-    state.queue.push(...additions);
+    additions.splice(radioRoom());
+    additions.forEach(addToRadio);
+    pending.splice(radioRoom());
     state.radioPending = pending;
     state.radioStatus = "Radio al final de la cola";
     saveQueueState({ passive:true });
@@ -868,7 +946,7 @@ export async function startMixup(familia = "") {
   state.radioStatus = "Cargando Mix It Up...";
   notify();
   try {
-    const res = await ytm.mixup(40, familia);
+    const res = await ytm.mixup(state.settings.mixLength, familia);
     if (runId !== radioRunId) return;      // el usuario ya puso otra cosa
     state.mixupFamily = res.familia || familia;
     const songs = (res.temas || []).map(normalizeSong);
@@ -937,20 +1015,20 @@ function collectFreshMixTracks(temas) {
 async function resolveLibraryBatchToQueue(yaList, runId) {
   let added = 0;
   for (let i = 0; i < yaList.length; i += 5) {
-    if (runId !== radioRunId) return added;
+    if (runId !== radioRunId || !radioRoom()) return added;
     const found = await Promise.all(
       yaList.slice(i, i + 5).map((t) => findSongInNavidrome(t.artista, t.titulo).catch(() => null))
     );
     if (runId !== radioRunId) return added;
     for (const s of found) {
-      if (s && !state.queue.some((q) => q.id === s.id)) {
-        state.queue.push(s);
+      if (s && radioRoom() && !state.queue.some((q) => q.id === s.id)) {
+        addToRadio(s);
         added++;
       }
     }
     if (added > 0) {
-      state.radioSaved = false;
       saveQueueState({ passive:true });
+      void autoSaveRadio();
     }
     state.radioStatus = `Radio: ${state.queue.length} en cola`;
     notify();
@@ -1002,6 +1080,7 @@ async function pumpRadioDownloads(runId) {
   state.radioDownloading = true;
   try {
     while (runId === radioRunId && state.radioPending.length > 0) {
+      if (!radioRoom()) { state.radioPending = []; break; }
       const ahead = state.queue.length - 1 - state.index;
       const lookahead = state.radioRefills > 0 ? RADIO_LOOKAHEAD_REFILL : RADIO_LOOKAHEAD_INITIAL;
       if (ahead >= lookahead) {
@@ -1035,9 +1114,9 @@ async function pumpRadioDownloads(runId) {
                 const s = await findSongInNavidrome(item.artista, item.titulo).catch(() => null);
                 if (runId !== radioRunId) return;
                 if (s && !state.queue.some((q) => q.id === s.id)) {
-                  state.queue.push(s);
-                  state.radioSaved = false;
+                  addToRadio(s);
                   saveQueueState({ passive:true });
+                  void autoSaveRadio();
                   state.radioStatus = `Radio: +${item.titulo}`;
                   notify();
                   break;
@@ -1054,7 +1133,7 @@ async function pumpRadioDownloads(runId) {
       }
     }
     if (runId === radioRunId && state.mode === "radio") {
-      state.radioStatus = `Radio infinita (${state.queue.length} temas)`;
+      state.radioStatus = radioLabel();
       notify();
     }
   } finally {
@@ -1120,7 +1199,7 @@ async function refillRadio(runId) {
     notify();
   } else {
     state.radioLastFailAt = Date.now();
-    state.radioStatus = `Radio infinita (${state.queue.length} temas)`;
+    state.radioStatus = radioLabel();
     notify();
   }
 }
@@ -1147,6 +1226,7 @@ export async function maybeRefill() {
     finally { state.mixupBusy = false; }
   } else if (state.mode === "radio") {
     if (
+      !radioRoom() ||
       remaining > RADIO_REFILL_AHEAD ||
       state.radioBusy ||
       state.radioPending.length > 0 ||

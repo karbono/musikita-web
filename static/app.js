@@ -3,7 +3,8 @@ import { inspectCollection, newTracks } from "./insights.js";
 import { getAuth, setAuth, clearAuth, restoreAuth, takeLegacyAccount, userKey, sub, ytm, coverUrl, conAuth, apiJson } from "./api.js";
 import * as player from "./player.js";
 import { icon, esc, mountRows, scrollToRow, retry, read, write } from "./widgets.js";
-import { refreshStage, closeLook } from "./stage.js";
+import { refreshStage, closeLook, coverButtons, currentLook, setLook } from "./stage.js";
+import { guidePending, guideSeen, openGuide } from "./guide.js";
 let atmosphere, THEME_PRESETS, SCENES, SKINS, plainSkin, scheduledSkin;
 const FAMILIAS = [
   { label: "Mix general", value: "" },
@@ -1154,6 +1155,7 @@ const ui = {
   bindAlbumCards, albumCardHTML, openImportModal, confirmDeletePlaylist, confirmModal,
   sorts: ALBUM_SORTS, genreName: nombreGenero, refreshDlBadge, drawYTResults,
   formatTotalDuration, openSongMenu, refreshPlaylists, openNowPlaying,
+  settings: openSettingsModal,
   search(q) {
     ytState = { q, data:null, pageAlbums:0, pageSongs:0 };
     navigate("#yt");
@@ -1422,6 +1424,11 @@ function renderHome() {
       <button class="btn-primary" id="welcome-go">Importar listas</button>
       <button class="btn-sm" id="welcome-close">Ahora no</button>
     </section>
+    <section id="guide-card" class="panel section" hidden>
+      <h2>Novedades</h2><p class="muted">Carátula en casete, vinilo o CD, y ajustes para la radio y las colas.</p>
+      <div class="row gap-sm"><button class="btn-primary" id="guide-open">Ver guía</button>
+      <button class="btn-sm" id="guide-close">Ahora no</button></div>
+    </section>
     <div id="home-followed"></div><div id="home-picks"></div>
     <div id="home-new"><div role="status" class="empty-state">Cargando música…</div></div>
     <section id="home-genres" class="section">
@@ -1471,6 +1478,10 @@ function renderHome() {
   const dismiss = () => { welcome.classList.add("hidden"); ytm.bienvenidaVista().catch(()=>{}); };
   document.getElementById("welcome-go").onclick = () => { dismiss(); openImportModal(); };
   document.getElementById("welcome-close").onclick = dismiss;
+  const guideCard = document.getElementById("guide-card");
+  guideCard.hidden = !guidePending();
+  document.getElementById("guide-open").onclick = () => { guideCard.hidden = true; openGuide(ui); };
+  document.getElementById("guide-close").onclick = () => { guideCard.hidden = true; guideSeen(); };
   function shelf(root,title,albums,all) {
     if (!albums.length || !root.isConnected) { root.replaceChildren(); return; }
     root.innerHTML = `<section class="section"><div class="section-head"><h2>${esc(title)}</h2>
@@ -3429,6 +3440,11 @@ function openSettingsModal(opts = {}) {
     <label class="set-row" for="${id}">${fila(i,titulo,desc)}
       <input type="checkbox" class="switch" id="${id}" ${on ? "checked" : ""}>
     </label>`;
+  const cfg = player.state.settings;
+  const selector = (id, i, titulo, valor, lista) => `
+    <label class="set-row" for="${id}">${fila(i, titulo, "")}
+      <select class="input" id="${id}">${lista.map(([v,l]) => `<option value="${v}"${v === valor ? " selected" : ""}>${l}</option>`).join("")}</select>
+    </label>`;
   const panel = nombre => `class="set-panel" data-set-panel="${nombre}" id="set-panel-${nombre}" role="tabpanel" aria-labelledby="tab-${nombre}" tabindex="0" hidden`;
   modalBody.innerHTML = `
     <div class="settings-sheet">
@@ -3450,6 +3466,11 @@ function openSettingsModal(opts = {}) {
                   ${name}
                 </button>`).join("")}
             </div>
+          </div>
+          <div class="set-covers">
+            <h3 id="set-cover-label">Forma de la carátula</h3>
+            <div class="np-pick" id="set-covers" role="group" aria-labelledby="set-cover-label">${coverButtons()}</div>
+            <p class="set-hint" id="set-cover-hint"></p>
           </div>
           <details class="skin-custom">
             <summary>Programar y guardar estilos</summary>
@@ -3507,8 +3528,14 @@ function openSettingsModal(opts = {}) {
         </section>
 
         <section ${panel("reproduccion")}>
+          <h3>Colas y radio</h3>
+          ${interruptor("set-autoradio", "radio", "Radio automática", "Tras un tema suelto, sigue con canciones parecidas.", cfg.autoRadio)}
+          ${selector("set-radio-length", "clock", "Duración de la radio", cfg.radioLength, player.RADIO_LENGTHS.map(n => [n, n ? n + " canciones" : "Sin fin"]))}
+          ${selector("set-radio-save", "playlist", "Guardar radios", cfg.radioSave, [["manual","Solo si pulso guardar"],["auto","Todas"]])}
+          ${selector("set-mix-length", "shuffle", "Canciones por mezcla", cfg.mixLength, player.MIX_LENGTHS.map(n => [n, n + " canciones"]))}
+          ${selector("set-kept", "queue", "Recordar colas", cfg.keptQueues, player.KEPT_QUEUES.map(n => [n, n ? "Últimas " + n : "Ninguna"]))}
+          <button class="set-row" data-queues>${fila("clock","Historial de colas","Retoma una cola anterior o guárdala como lista.")}${icon("arrow")}</button>
           <h3>Al escuchar</h3>
-          ${interruptor("set-autoradio", "radio", "Radio automática", "Tras un tema suelto, sigue con canciones parecidas.", player.state.settings.autoRadio)}
           ${interruptor("set-prefetch", "next", "Precargar el siguiente tema", "Hasta 12 MB por canción. Se pausa en aleatorio y con ahorro de datos.", player.state.settings.prefetch ?? matchMedia("(pointer:fine)").matches)}
           <div id="imp-section">
             <h3>Tu biblioteca</h3>
@@ -3530,6 +3557,8 @@ function openSettingsModal(opts = {}) {
           <h3>Tu actividad</h3>
           <button class="set-row" data-activity="history">${fila("clock","Historial","Vuelve a lo último que has escuchado.")}${icon("arrow")}</button>
           <button class="set-row" data-activity="stats">${fila("chart","Mis cifras","Tus artistas y temas más escuchados.")}${icon("arrow")}</button>
+          <h3>Ayuda</h3>
+          <button class="set-row" id="set-guide">${fila("spark","Guía rápida","Vistas, estilos, radio e historial.")}${icon("arrow")}</button>
           <div id="set-version" hidden></div>
           <h3>Sesión</h3>
           <p class="set-hint">Dura hasta 7 días o hasta que se reinicie el servidor. Al salir, tu cola, historial y listas inteligentes se conservan en este navegador.</p>
@@ -3644,6 +3673,32 @@ function openSettingsModal(opts = {}) {
     player.refresh();
   };
   get("set-audioreact").onchange = e => aplicar({ audioReactive:e.target.checked });
+  const colaHints = () => {
+    const poner = (id, text) => { get(id).closest("label").querySelector(".set-row-desc").textContent = text; };
+    const horas = Math.round(cfg.radioLength * 3.5 / 30) / 2;
+    poner("set-radio-length", cfg.radioLength ? `Unas ${String(horas).replace(".",",")} h y después para.` : "Añade canciones parecidas mientras sigas escuchando.");
+    poner("set-radio-save", cfg.radioSave === "auto" ? "Cada radio se convierte en una lista al llegar a la segunda canción." : "El botón de guardar está en la cola.");
+    poner("set-mix-length", "Al empezar una mezcla por género o rápida. Sigue sola al acabarse.");
+    poner("set-kept", cfg.keptQueues ? "Las colas que sustituyes o vacías pasan al historial." : "Las colas nuevas no se guardan. Las anteriores siguen en el historial.");
+  };
+  for (const [id, key] of [["set-radio-length","radioLength"],["set-radio-save","radioSave"],["set-mix-length","mixLength"],["set-kept","keptQueues"]]) {
+    get(id).onchange = e => {
+      player.setQueueOptions({ [key]: key === "radioSave" ? e.target.value : Number(e.target.value) });
+      colaHints();
+    };
+  }
+  colaHints();
+  const pintarForma = ({ view, cover }) => {
+    for (const b of get("set-covers").children) b.setAttribute("aria-pressed", String(b.value === cover));
+    get("set-cover-hint").textContent = view === "minimal" ? "Ahora usas la vista Anillo, que tiene su propia forma." : "También en Ahora suena, en el botón Vista.";
+  };
+  get("set-covers").onclick = e => {
+    const option = e.target.closest("[data-np-pick]");
+    if (option) pintarForma(setLook({ cover: option.value }));
+  };
+  pintarForma(currentLook());
+  modalBody.querySelector("[data-queues]").onclick = () => navigate("#history");
+  get("set-guide").onclick = () => openGuide(ui);
   get("set-autoradio").onchange = e => player.setAutoRadio(e.target.checked);
   document.getElementById("set-logout").addEventListener("click", async (e) => {
     discoverCache = null;

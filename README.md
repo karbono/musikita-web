@@ -43,6 +43,9 @@
 ## Características
 
 - **Apariencia** permite combinar ocho estilos con colores y fondos, programar un estilo alternativo y organizar Inicio. Las combinaciones se guardan por cuenta en el navegador.
+- **Forma de la carátula**: la del estilo, clásica, completa, vinilo, casete, CD o polaroid. Se cambia en Ajustes → Apariencia o con el botón Vista de Ahora suena.
+- **Colas y radio** (Ajustes → Reproducción): duración de la radio (25, 50, 100 canciones o sin fin), guardar solo las radios que elijas o todas como lista, canciones por mezcla y cuántas colas anteriores se recuerdan (ninguna, 12, 30 o 50). Cada navegador guarda sus propias preferencias. La app para Android tiene las mismas opciones.
+- **Guía rápida** en Ajustes → Cuenta, con aviso en Inicio cuando hay algo nuevo que contar.
 - **Historial de colas** permite guardar una playlist sin retomar la reproducción. Se conserva el orden, incluidas las repeticiones. El límite es de 5000 temas por petición.
 - **Opciones de letra** permite elegir proveedor, abrir un LRC local y ajustar el desfase por canción. El karaoke usa marcas por palabra si existen. La traducción al español requiere un navegador con la API Translator.
 - **Vincular sin descargar** sigue hasta ocho playlists públicas mediante enlaces directos de YouTube, Spotify y Deezer. Al abrir Importar se revisa una lista pendiente, con un mínimo de 24 horas entre comprobaciones automáticas de esa lista. Solo se comparan los primeros 500 temas disponibles o el límite del proveedor.
