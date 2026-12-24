@@ -95,3 +95,16 @@ def test_todo_api_exige_cuenta():
                 ruta = ruta.replace(f"<{arg}>", "abcdefgh")
             metodo = "POST" if "POST" in regla.methods else "GET"
             assert c.open(ruta, method=metodo, headers=PROXY).status_code == 401, ruta
+
+
+@pytest.mark.parametrize("conexion,ip", [("127.0.0.1", "203.0.113.7"), ("192.0.2.50", "192.0.2.50")])
+def test_navidrome_recibe_la_ip_real(monkeypatch, navidrome, conexion, ip):
+    """Su bloqueo es por IP y usuario; la que diga un cliente que no es el proxy no vale."""
+    monkeypatch.undo()
+    pings = []
+    monkeypatch.setattr(web.requests, "request", navidrome)
+    monkeypatch.setattr(web.requests, "get", lambda *a, **k: pings.append(k["headers"]) or mock.Mock(
+        json=lambda: {"subsonic-response": {"status": "ok"}}))
+    web.app.test_client().get(f"/rest/ping.view?{BIEN}", headers=PROXY, environ_base={"REMOTE_ADDR": conexion})
+    assert pings == [{"X-Real-IP": ip}]
+    assert navidrome.call_args.kwargs["headers"]["X-Real-IP"] == ip

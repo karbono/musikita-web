@@ -710,10 +710,18 @@ def auth_peticion():
     return {k: request.args[k] for k in _AUTH_KEYS if request.args.get(k)}
 
 
+def cabeceras_cliente():
+    """Navidrome bloquea por IP y usuario tras varios fallos. Sin la IP real, todos llegarían desde
+    MusiKita y quien fallase a propósito con un usuario lo dejaría fuera a él también."""
+    from flask import has_request_context
+    return {"X-Real-IP": web_session.client_ip() or ""} if has_request_context() else {}
+
+
 def ping_navidrome(auth):
     try:
         r = requests.get(f"{NAVIDROME_HTTP}/rest/ping.view",
                          params=dict(auth, f="json", v="1.16.1", c="musiquita-web"), timeout=8,
+                         headers=cabeceras_cliente(),
                          allow_redirects=False)
         return r.json().get("subsonic-response", {}).get("status") == "ok"
     except (requests.RequestException, ValueError, AttributeError):
@@ -3189,7 +3197,7 @@ def proxy_subsonic(endpoint):
         if auth and web_session.check_credentials(auth, lambda a: ping_navidrome(a)) == 429:
             return jsonify(error="Demasiados intentos, espera un minuto"), 429, {"Retry-After": "60"}
     url = f"{NAVIDROME_HTTP}/rest/{endpoint}"
-    fwd_headers = {}
+    fwd_headers = cabeceras_cliente()
     if "Range" in request.headers:
         fwd_headers["Range"] = request.headers["Range"]
     if "Content-Type" in request.headers:
