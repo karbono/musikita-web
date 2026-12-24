@@ -1,5 +1,6 @@
 """Sesiones de la SPA en el único proceso de Waitress con varios hilos."""
 import gzip
+import hashlib
 import re
 import secrets
 import threading
@@ -118,6 +119,45 @@ def _login_check(auth, ping):
                 if token in ATTEMPTS:
                     ATTEMPTS.remove(token)
     return 503 if valid is None else 200 if valid else 401
+
+
+# Credenciales Subsonic que llegan en cada petición (app, clientes Subsonic). Se recuerda un
+# minuto el resultado, por su huella: sin ping repetido y sin contar dos veces el mismo fallo.
+VALID = {}
+REJECTED = {}
+FAILURES = deque(maxlen=4096)
+CREDENTIAL_KEYS = ("u", "t", "s", "p", "apiKey")
+MAX_FAILURES = 30
+
+
+def check_credentials(auth, ping):
+    """200, 401, 429 (demasiados fallos desde esa dirección) o 503."""
+    digest = hashlib.sha256("\0".join(auth.get(k, "") for k in CREDENTIAL_KEYS).encode()).digest()
+    address = client_ip()
+    with LOCK:
+        now = time.monotonic()
+        for store in (VALID, REJECTED):
+            if len(store) > 1024:
+                store.clear()
+        if VALID.get(digest, 0) > now:
+            return 200
+        if REJECTED.get(digest, 0) > now:
+            return 401
+        while FAILURES and FAILURES[0][0] <= now - LOGIN_WINDOW:
+            FAILURES.popleft()
+        if sum(ip == address for _, ip in FAILURES) >= MAX_FAILURES:
+            return 429
+    valid = ping(auth)
+    if valid is None:
+        return 503
+    with LOCK:
+        now = time.monotonic()
+        if valid:
+            VALID[digest] = now + LOGIN_WINDOW
+        else:
+            REJECTED[digest] = now + LOGIN_WINDOW
+            FAILURES.append((now, address))
+    return 200 if valid else 401
 
 
 def _expired():

@@ -187,6 +187,8 @@ USER_ALIASES = _parse_aliases(env("MUSIKITA_USER_ALIASES", default=""))
 IGNORE_USERS = frozenset(u.lower() for u in _parse_list(env("MUSIKITA_IGNORE_USERS", default="")))
 ADMIN_LIBRARY_PATH = env("MUSIKITA_ADMIN_LIBRARY_PATH", default="").strip()
 ADMIN_MUSIC_FOLDER_ID = env("MUSIKITA_ADMIN_MUSIC_FOLDER_ID", default="").strip()
+# Quién puede descargar, seguir, importar y borrar música. Vacío: todas las cuentas.
+EDITORS = frozenset(u.lower() for u in _parse_list(env("MUSIKITA_USUARIOS_DESCARGAS", default="")))
 AUTH_STRICT = env("MUSIKITA_AUTH_ESTRICTA", default="1").strip() != "0"
 
 TZ_NAME = env("TZ", "MUSIKITA_TZ", default="UTC")

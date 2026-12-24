@@ -156,6 +156,7 @@ Consulta todos los campos comentados en [`musikita.env.example`](musikita.env.ex
 | `MUSIKITA_PUBLIC_HOST` | vacío | Dominio público HTTPS (ej. `music.example.com`). Si se define, activa modo proxy estricto con cookie `__Host-musikita` |
 | `MUSIKITA_TRUSTED_PROXIES` | `127.0.0.1,::1` | IPs o rangos CIDR de proxies inversos de confianza |
 | `MUSIKITA_AUTH_ESTRICTA` | `1` | Exige credenciales Subsonic válidas en `/api/*` |
+| `MUSIKITA_USUARIOS_DESCARGAS` | vacío (todas) | Cuentas que pueden descargar, seguir, importar y borrar; el resto solo escucha |
 | `MUSIKITA_ADMIN_USER` | `admin` | Usuario administrador en minúsculas |
 | `MUSIKITA_USER_ALIASES` | vacío | Alias históricos `antiguo:nuevo,otro:admin` |
 | `MUSIKITA_ADMIN_LIBRARY_PATH` | vacío | Limita al admin a una única biblioteca de Navidrome |
@@ -174,6 +175,13 @@ Para exponer MusiKita fuera de tu red local, colócalo detrás de **Nginx**, **C
 
 > [!WARNING]
 > **No expongas el puerto `:8088` directamente a internet sin TLS.**
+
+Antes de publicarlo en internet:
+
+- Publica solo MusiKita: ya hace de puente para las apps Subsonic (`/rest/*`), así que Navidrome y su panel de administración pueden quedarse en tu red.
+- Cambia las contraseñas por defecto, deja `MUSIKITA_AUTH_ESTRICTA=1` y pon `EnableTranscodingConfig = false` en Navidrome.
+- Limita quién descarga con `MUSIKITA_USUARIOS_DESCARGAS`. Tras 30 credenciales erróneas en un minuto, MusiKita deja de atender esa dirección.
+- Las apps Subsonic mandan sus credenciales en la URL: configura el proxy para no guardar los parámetros en el registro.
 
 ---
 

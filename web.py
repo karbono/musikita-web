@@ -743,10 +743,33 @@ def exigir_auth_api():
         return None
     if not (AUTH_ESTRICTA or _via_proxy() or request.path.startswith(SOLO_WEB)):
         return None
-    user = usuario_verificado()
-    g._usuario_verificado = user
-    if user is None:
+    if "_usuario_verificado" not in g:
+        auth = auth_peticion()
+        valido = auth and porusuario.USUARIO_RE.fullmatch(auth.get("u", ""))
+        codigo = web_session.check_credentials(auth, lambda a: ping_navidrome(a)) if valido else 401
+        if codigo == 429:
+            return jsonify({"error": "demasiados intentos, espera un minuto"}), 429, {"Retry-After": "60"}
+        if codigo == 503:
+            return jsonify({"error": "Navidrome no responde"}), 503
+        g._usuario_verificado = auth["u"] if codigo == 200 else None
+    if g._usuario_verificado is None:
         return jsonify({"error": "autenticacion requerida"}), 401
+    return None
+
+
+# Cambian la biblioteca o gastan disco y ancho de banda en el servidor.
+SOLO_EDITORES = {"/api/bajar", "/api/bajar-url", "/api/borrar", "/api/importar", "/api/seguir",
+                 "/api/dejar", "/api/cuenta-yt/iniciar", "/api/cuenta-yt/importar"}
+
+
+@app.before_request
+def exigir_editor():
+    """Con MUSIKITA_USUARIOS_DESCARGAS, el resto de cuentas solo escucha."""
+    if request.method != "POST" or request.path.rstrip("/") not in SOLO_EDITORES or not config.EDITORS:
+        return None
+    user = usuario_peticion()
+    if user is None or user not in config.EDITORS | {porusuario.ADMIN}:
+        return jsonify({"error": "Tu cuenta es solo para escuchar: pide permiso al administrador"}), 403
     return None
 
 
@@ -3154,6 +3177,17 @@ def _registrar_scrobble(song_id, user, auth_params):
 @app.route("/rest/<path:endpoint>", methods=["GET", "POST"])
 def proxy_subsonic(endpoint):
     """Proxy transparente al servidor OpenSubsonic/Navidrome para evitar CORS y unificar puerto."""
+    # Solo métodos Subsonic: con «..» se llegaría a la API de administración de Navidrome.
+    if not re.fullmatch(r"[A-Za-z0-9]{1,64}(\.view)?", endpoint):
+        return jsonify(error="No existe"), 404
+    if _via_proxy() and "web_auth" not in g:
+        if (request.content_length or 0) > 2 * 1024 * 1024:
+            return jsonify(error="Petición demasiado grande"), 413
+        request.get_data()        # se guarda: hace falta entera para reenviarla
+        auth = {k: request.values[k] for k in _AUTH_KEYS if request.values.get(k)}
+        # Si no valen, Navidrome contesta con su propio error; aquí solo se cuentan los fallos.
+        if auth and web_session.check_credentials(auth, lambda a: ping_navidrome(a)) == 429:
+            return jsonify(error="Demasiados intentos, espera un minuto"), 429, {"Retry-After": "60"}
     url = f"{NAVIDROME_HTTP}/rest/{endpoint}"
     fwd_headers = {}
     if "Range" in request.headers:

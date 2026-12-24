@@ -423,7 +423,10 @@ class TestWeb(unittest.TestCase):
             patch.object(web, "calcular_recomendaciones"),
             patch.object(porusuario, "ALIAS", {"legacy": porusuario.ADMIN}),
             patch.object(web, "usuario_verificado", side_effect=self.verificar),
+            patch.object(web, "ping_navidrome", side_effect=lambda auth: self.verificar() is not None),
         ]
+        for memoria in (web.web_session.VALID, web.web_session.REJECTED, web.web_session.FAILURES):
+            memoria.clear()
         for p in self.patches:
             p.start()
         self.c = web.app.test_client()
