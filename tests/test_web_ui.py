@@ -304,6 +304,19 @@ class TestWebUI(unittest.TestCase):
             worker = resp.get_data(as_text=True)
         self.assertIn('"skins.css", "stage.js"', worker)
 
+    def test_light_mode_covers_every_skin(self):
+        with self.client.get("/") as resp:
+            html = resp.get_data(as_text=True)
+        # El modo se decide antes de pintar y la paleta clara va después de los estilos.
+        self.assertLess(html.index("/skins.css"), html.index("/light.css"))
+        self.assertLess(html.index("/mode.js"), html.index("<body>"))
+        with self.client.get("/static/light.css") as resp:
+            css = resp.get_data(as_text=True)
+        for skin in ("material", "crystal", "amoled", "nordic", "hifi", "neon", "minimal"):
+            self.assertIn(f"html[data-mode=light][data-skin={skin}], html[data-mode=light] .skin-preview[data-skin={skin}]", css)
+        with self.client.get("/static/sw.js") as resp:
+            self.assertIn('"light.css", "mode.js"', resp.get_data(as_text=True))
+
     def test_scenes_and_visual_assets(self):
         with self.client.get("/") as resp:
             self.assertIn('id="ambient-images"', resp.get_data(as_text=True))

@@ -3458,6 +3458,9 @@ function openSettingsModal(opts = {}) {
       <div class="set-scroll">
         <section ${panel("apariencia")}>
           <div class="skin-picker">
+            <div class="segmented" id="set-mode" role="group" aria-label="Claro u oscuro">
+              ${[["system","Sistema"],["light","Claro"],["dark","Oscuro"]].map(([id,name]) => `<button data-mode-pick="${id}" type="button">${name}</button>`).join("")}
+            </div>
             <h3 id="skin-label">Estilo <button class="link-btn" id="skin-undo" hidden>Deshacer</button></h3>
             <div class="skin-grid" role="group" aria-labelledby="skin-label">
               ${Object.entries(SKINS).map(([id,name]) => `
@@ -3589,8 +3592,8 @@ function openSettingsModal(opts = {}) {
     };
   });
   const appearanceKey = userKey("mk-styles");
-  const collect = ({skin,night,start,end,preset,scene,bgMode,audioReactive}) =>
-    ({skin,night,start,end,preset,scene,bgMode,audioReactive});
+  const collect = ({skin,mode,night,start,end,preset,scene,bgMode,audioReactive}) =>
+    ({skin,mode,night,start,end,preset,scene,bgMode,audioReactive});
   editHome(get("home-order"));
   import("./updates.js").then(({ mountUpdates }) => mountUpdates(get("set-version"))).catch(() => {});
   const initialSkin = collect(app);
@@ -3599,11 +3602,11 @@ function openSettingsModal(opts = {}) {
     Object.keys(SKINS).includes(f.skin) && (!f.night || Object.keys(SKINS).includes(f.night)) &&
     SCENES.some(s=>s.id===f.scene) && THEME_PRESETS.some(s=>s.id===f.preset) &&
     ["interactive","soft","off"].includes(f.bgMode) && [f.start,f.end].every(v=>Number.isInteger(v)&&v>=0&&v<24)).slice(0,8) : [];
-  const campos = [["look","skin"],["preset","preset"],["scene","scene"],["bgmode","bgMode"]];
+  const campos = [["look","skin"],["mode-pick","mode"],["preset","preset"],["scene","scene"],["bgmode","bgMode"]];
   const pintar = () => {
     for (const [field,key] of campos) {
       for (const b of modalBody.querySelectorAll(`[data-${field}]`)) {
-        const on = b.dataset[field] === app[key];
+        const on = b.getAttribute("data-"+field) === app[key];
         b.classList.toggle("active", on);
         b.setAttribute("aria-pressed", String(on));
       }
@@ -3628,7 +3631,7 @@ function openSettingsModal(opts = {}) {
     pintar();
   };
   for (const [field,key] of campos) {
-    modalBody.querySelectorAll(`[data-${field}]`).forEach(b => b.onclick = () => aplicar({ [key]: b.dataset[field] }));
+    modalBody.querySelectorAll(`[data-${field}]`).forEach(b => b.onclick = () => aplicar({ [key]: b.getAttribute("data-"+field) }));
   }
   get("skin-undo").onclick = () => aplicar(initialSkin);
   for (const key of ["night","start","end"]) get("skin-"+key).onchange = e => {
@@ -3641,7 +3644,7 @@ function openSettingsModal(opts = {}) {
     root.innerHTML = favorites.map(f=>`<div class="row"><button class="btn-sm truncate">${esc(f.name)}</button>
       <button class="btn-icon" aria-label="Quitar ${esc(f.name)}">×</button></div>`).join("");
     [...root.children].forEach((row,i)=>{
-      row.firstElementChild.onclick = ()=>aplicar(collect(favorites[i]));
+      row.firstElementChild.onclick = ()=>aplicar(collect({mode:app.mode,...favorites[i]}));
       row.lastElementChild.onclick = ()=>saveStyles(favorites.filter((_,index)=>index!==i));
     });
   }

@@ -65,3 +65,30 @@ test("estilo por horario local con y sin cambio de día",()=>{
   assert.equal(m.scheduledSkin({...app,start:1},2),"amoled");
   assert.equal(m.scheduledSkin({...app,night:""},22),"material");
 });
+
+test("modo claro: preferencia, sistema y acento legible", () => {
+  assert.equal(m.isLight({ mode:"light" }, false), true);
+  assert.equal(m.isLight({ mode:"dark" }, true), false);
+  assert.deepEqual([true,false].map(v => m.isLight({ mode:"system" }, v)), [true,false]);
+  const values = new Map();
+  globalThis.localStorage = { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v) };
+  try {
+    assert.equal(m.getAppearance("a").mode, "dark");
+    m.saveAppearance("a", { mode:"system" });
+    assert.equal(m.getAppearance("a").mode, "system");
+    m.saveAppearance("a", { mode:"otro" });
+    assert.equal(m.getAppearance("a").mode, "dark");
+    values.set("musiquita_mode", "light");
+    assert.equal(m.getAppearance("guest").mode, "light");
+    assert.equal(m.getAppearance("a").mode, "dark");
+  } finally { delete globalThis.localStorage; }
+  const lum = ({ h, s, l }) => {
+    const c = n => { const k=(n+h/30)%12, v=l/100-s/100*Math.min(l/100,1-l/100)*Math.max(-1,Math.min(k-3,9-k,1));
+      return v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4; };
+    return .2126*c(0)+.7152*c(8)+.0722*c(4);
+  };
+  for (let h=0; h<360; h+=15) {
+    const contrast = 1.05/(lum(m.calibrateAccent(h, 75, 60, true))+.05);
+    assert.ok(contrast >= 5.4, `${h}: ${contrast}`);
+  }
+});

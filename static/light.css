@@ -1,0 +1,109 @@
+/* Modo claro. Los colores fijos del resto de hojas son var(--algo, <oscuro>): aquí se les da valor. */
+
+html[data-mode=light] {
+  color-scheme:light;
+  --ink:#14161c; --on-accent:#fff; --text:#17191f; --text-soft:#3d4352; --muted:#535353;
+  --bg:#f5f5f5; --sheet:#fff; --bg-sheet:#f5f5f5; --well:#e9e9ec; --hero:#fff; --line:#dedede; --track:#c3c6ce;
+  --surface:rgba(255,255,255,.86); --surface-2:#fff; --surface-hover:#ececef; --border:rgba(0,0,0,.13);
+  --danger:#b3261e; --danger-soft:#a8231c; --warn:#7a4b00;
+}
+/* Las miniaturas de Ajustes también se ven en claro. */
+html[data-mode=light] .skin-preview[data-skin=original] { --bg:#f5f5f5; --panel:#fff; }
+html[data-mode=light][data-skin=material], html[data-mode=light] .skin-preview[data-skin=material] { --bg:#f6effb; --panel:#fffaff; --well:#ebdff3; }
+html[data-mode=light][data-skin=crystal], html[data-mode=light] .skin-preview[data-skin=crystal] { --bg:#e2f3fa; --panel:#fafdff; --well:#d0e8f3; }
+html[data-mode=light][data-skin=amoled], html[data-mode=light] .skin-preview[data-skin=amoled] { --bg:#fff; --panel:#f3f3f3; --well:#e8e8e8; }
+html[data-mode=light][data-skin=nordic], html[data-mode=light] .skin-preview[data-skin=nordic] { --bg:#e6f1f1; --panel:#f9ffff; --well:#d0e3e4; }
+html[data-mode=light][data-skin=hifi], html[data-mode=light] .skin-preview[data-skin=hifi] { --bg:#f2e6cf; --panel:#fffaef; --well:#ead6b6; --text:#2b1c10; }
+html[data-mode=light][data-skin=neon], html[data-mode=light] .skin-preview[data-skin=neon] { --bg:#f3eaff; --panel:#fff; --well:#e5d2fd; }
+html[data-mode=light][data-skin=minimal], html[data-mode=light] .skin-preview[data-skin=minimal] { --bg:#fafafa; --panel:#fff; --well:#eee; }
+html[data-mode=light][data-skin=minimal] { --mark:#d23a27; }
+html[data-mode=light][data-skin] {
+  --sheet:var(--panel); --bg-sheet:var(--bg); --hero:var(--panel); --line:color-mix(in srgb,var(--text) 13%,var(--bg));
+  --surface-2:color-mix(in srgb,var(--panel) 96%,var(--ink)); --surface-hover:color-mix(in srgb,var(--panel) 91%,var(--ink));
+  --muted:color-mix(in srgb,var(--text) 73%,var(--bg)); --track:color-mix(in srgb,var(--text) 25%,var(--bg));
+}
+html[data-mode=light][data-skin=crystal] { --surface:rgba(250,253,255,.76); }
+
+/* Sombras: las de fondo oscuro ensucian sobre blanco. */
+html[data-mode=light] :is(.home-hero,.player-bar,.queue-drawer,.devices-pop,.sync-pill,.np-look,.modal-box) { box-shadow:0 10px 34px #1a20331f; }
+html[data-mode=light]:is([data-skin=amoled],[data-skin=minimal]) .player-bar { box-shadow:none; }
+html[data-mode=light] :is(.p-cover,.hero-cover,.spot-art img) { box-shadow:0 5px 16px #1a203336; }
+html[data-mode=light] .modal::backdrop { background:rgba(26,30,42,.45); }
+html[data-mode=light] .card-del { background:#ffffffe0; }
+
+/* Fondos ambientales */
+html[data-mode=light] .ambient-images::after { background:linear-gradient(color-mix(in srgb,var(--bg) 80%,transparent),color-mix(in srgb,var(--bg) 70%,transparent) 40%,color-mix(in srgb,var(--bg) 92%,transparent)); }
+html[data-mode=light] .scene-portada .amb-layer { filter:blur(34px) saturate(1.2); }
+html[data-mode=light] .scene-artista .amb-layer { filter:blur(3px); }
+html[data-mode=light] .ambient-images.is-soft { opacity:.6; }
+
+/* Ajustes */
+html[data-mode=light] .set-auto { background:linear-gradient(108deg,var(--sheet) 37%,var(--accent-dim)); border-color:var(--border); }
+html[data-mode=light] .set-auto small { color:var(--text-soft); text-shadow:none; }
+
+/* ---------- Ahora suena ---------- */
+html[data-mode=light] .np-backdrop { filter:blur(55px) saturate(1.3); opacity:.34; }
+html[data-mode=light] .np-cover { box-shadow:0 20px 46px #1a203347; }
+
+html[data-mode=light][data-skin=crystal] .np-backdrop { filter:blur(38px) saturate(1.3); opacity:.3; }
+html[data-mode=light][data-skin=crystal] .np-decor i {
+  border-color:#fff; background:radial-gradient(circle at 31% 26%,#fff,#ffffff52 27%,transparent 58%),radial-gradient(circle at 72% 80%,var(--accent-dim),transparent 60%);
+  box-shadow:inset 0 0 34px #6bb7da4d,0 8px 26px #2b7da524;
+}
+html[data-mode=light][data-skin=crystal] .np-cover { box-shadow:0 0 0 1px #fff,0 0 0 9px #ffffff73,0 26px 50px #17506b4d; }
+html[data-mode=light][data-skin=crystal] .np-side { border-color:#fff; background:#ffffffa6; box-shadow:inset 0 1px #fff,0 16px 40px #17506b2e; }
+html[data-mode=light][data-skin=crystal] .np-controls { border-color:#fff; background:#ffffff8c; box-shadow:inset 0 1px #fff,0 10px 26px #17506b2e; }
+html[data-mode=light][data-skin=crystal] .now-playing #np-seek-bar { --slider-track-color:#8fbdd1; --slider-thumb-color:var(--accent); }
+html[data-mode=light][data-skin=crystal] .card { background:#ffffff8c; border-color:#fff; box-shadow:0 4px 14px #17506b1a; }
+html[data-mode=light][data-skin=crystal] .player-bar { border-color:#fff; }
+html[data-mode=light][data-skin=crystal] .home-hero { background:linear-gradient(120deg,#ffffffd9,var(--accent-dim)); border-color:#fff; }
+
+html[data-mode=light][data-skin=nordic] .now-playing { background:linear-gradient(#cfe4ec,#e9f3f3 58%,#f4f9f8); }
+html[data-mode=light][data-skin=nordic] .np-decor i:nth-child(1) { opacity:.75; }
+html[data-mode=light][data-skin=nordic] .np-decor i:nth-child(2) { background:#c6dce0; }
+html[data-mode=light][data-skin=nordic] .np-decor i:nth-child(3) { background:#b2cdd3; }
+html[data-mode=light][data-skin=nordic] .now-playing[data-cover=skin] .np-cover { box-shadow:0 0 0 7px #ffffffa6,0 0 0 8px #2f748066,0 20px 40px #1c414933; }
+html[data-mode=light][data-skin=nordic] .np-side { border-color:#2f748040; background:#f9ffffd9; }
+html[data-mode=light][data-skin=nordic] .np-controls { border-color:#2f748059; background:#f9ffffc7; }
+html[data-mode=light][data-skin=nordic] .np-controls .np-play { background:#1f3f48; color:#fff; }
+html[data-mode=light][data-skin=nordic] .now-playing #np-seek-bar { --slider-thumb-color:#1f3f48; --slider-track-color:#7fa3aa; }
+html[data-mode=light] .skin-preview[data-skin=nordic] { background:linear-gradient(172deg,transparent 68%,#b2cdd3 69%),linear-gradient(112deg,transparent 20%,#62d9b366 45%,transparent 66%),var(--bg); }
+
+/* Hi-Fi: madera de abedul. El visor y las teclas ya son claros u oscuros por sí mismos. */
+html[data-mode=light][data-skin=hifi] .now-playing { background:repeating-linear-gradient(91deg,#0000 0 11px,#7a4a1a12 12px 13px,#ffffff1f 15px 17px),repeating-linear-gradient(89.4deg,#a86f3a1f 0 37px,#8a55241c 52px 71px),#e3c79c; }
+html[data-mode=light][data-skin=hifi] .np-decor { box-shadow:inset 0 0 130px #8a552440; }
+html[data-mode=light][data-skin=hifi] .now-playing[data-cover=vinyl]:not([data-view=immersive],.np-video-mode) .np-art { border-color:#a9834f; background:linear-gradient(155deg,#f6ead2,#d8c19a); box-shadow:inset 0 1px #fff,0 12px 28px #5a361452; }
+html[data-mode=light][data-skin=hifi] .now-playing .np-progress .time { color:#4a2b10; }
+html[data-mode=light][data-skin=hifi] .np-side { background:#fffaefeb; }
+html[data-mode=light] .skin-preview[data-skin=hifi] { background:repeating-linear-gradient(90deg,#7a4a1a1a 0 1px,transparent 1px 8px),#e3c79c; }
+
+html[data-mode=light][data-skin=neon] .now-playing { background:linear-gradient(#e3d0ff,#ffd9ee 60%,#f3eaff 60.2%); }
+html[data-mode=light][data-skin=neon] .np-decor i:nth-child(1) { opacity:.62; }
+html[data-mode=light][data-skin=neon] .np-decor i:nth-child(3) { background:radial-gradient(74% 62% at 50% 52%,#f9f2ffd9,transparent); }
+html[data-mode=light][data-skin=neon] .now-playing[data-cover=skin] .np-cover { box-shadow:0 0 0 2px var(--accent),0 0 26px var(--accent-glow),14px 14px 0 -2px #f3eaff,14px 14px 0 0 #ff4f9b; }
+html[data-mode=light][data-skin=neon] .np-side { background:#ffffffe6; }
+html[data-mode=light][data-skin=neon] .np-track-info h2 { text-shadow:0 0 18px var(--accent-glow); }
+html[data-mode=light][data-skin=neon] .now-playing #np-seek-bar { --slider-thumb-color:#2a1140; --slider-track-color:#c7a6ea; --slider-overlay:repeating-linear-gradient(90deg,transparent 0 6px,#f3eaff 6px 9px); }
+html[data-mode=light][data-skin=neon] .np-controls .np-play { background:#fff; color:var(--accent); }
+
+html[data-mode=light][data-skin=hifi] .player-bar #seek-bar { --slider-track-color:#cdb68d; }
+html[data-mode=light] .skin-preview[data-skin=minimal] i { background:#222; }
+
+/* La vista inmersiva va sobre la foto: conserva los colores oscuros. */
+html[data-mode=light] .now-playing[data-view=immersive] {
+  color-scheme:dark; color:var(--text);
+  --ink:#fff; --on-accent:#10131a; --text:#f4f6fa; --text-soft:#e4ebf6; --muted:#c5cedb;
+  --bg:#10131a; --panel:#222834; --sheet:#1b202b; --well:#2a303c; --track:#ffffff4d; --line:#ffffff2b;
+  --surface:#1b202be0; --surface-2:#262c38; --surface-hover:#323947; --border:#ffffff29; --danger:#f87171; --danger-soft:#ffb4b4;
+  --accent:var(--accent-dark); --accent-dim:color-mix(in srgb,var(--accent-dark) 16%,transparent); --accent-glow:color-mix(in srgb,var(--accent-dark) 34%,transparent);
+  background:var(--bg);
+}
+html[data-mode=light] .now-playing[data-view=immersive] .np-backdrop { filter:brightness(.82) saturate(1.1); opacity:1; }
+html[data-mode=light] .now-playing[data-view=immersive] .np-side { background:#0009; border-color:#ffffff29; box-shadow:none; }
+html[data-mode=light]:is([data-skin=crystal],[data-skin=nordic]) .now-playing[data-view=immersive] .np-controls { background:#0008; border-color:#ffffff4d; box-shadow:none; }
+html[data-mode=light][data-skin=hifi] .now-playing[data-view=immersive] .np-progress .time { color:#ffd596; }
+html[data-mode=light][data-skin=neon] .now-playing[data-view=immersive] .np-controls .np-play { background:#10091d; color:#fff; }
+html[data-mode=light][data-skin=neon] .now-playing[data-view=immersive] #np-seek-bar { --slider-thumb-color:#fff; --slider-track-color:#4a2a68; --slider-overlay:repeating-linear-gradient(90deg,transparent 0 6px,#170a2a 6px 9px); }
+html[data-mode=light] .modal-box { background:var(--sheet); }
+html[data-mode=light] .switch::before, html[data-mode=light] .switch::after { background:#fff; box-shadow:0 1px 3px #0005; }
+html[data-mode=light] .switch:not(:checked) { background:var(--track); }

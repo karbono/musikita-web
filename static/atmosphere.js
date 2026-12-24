@@ -191,10 +191,10 @@ export function hashUserSeed(username) {
   return h >>> 0;
 }
 
-export function calibrateAccent(h, s, l) {
+export function calibrateAccent(h, s, l, light = false) {
   const hue = ((Math.round(Number(h) || 0) % 360) + 360) % 360;
   const sat = Math.max(62, Math.min(82, Math.round(Number(s) || 70)));
-  let lig = Math.max(58, Math.min(68, Math.round(Number(l) || 62)));
+  let lig = light ? 48 : Math.max(58, Math.min(68, Math.round(Number(l) || 62)));
   // El mismo valor de L en HSL puede dar un azul muy oscuro y un amarillo claro.
   // Elevar solo lo necesario para que se lean los enlaces sobre los paneles oscuros.
   function linear(n) {
@@ -202,7 +202,9 @@ export function calibrateAccent(h, s, l) {
     const channel = lig/100 - sat/100 * (1 - lig/100) * Math.max(-1, Math.min(k-3, 9-k, 1));
     return channel <= .04045 ? channel/12.92 : ((channel+.055)/1.055)**2.4;
   }
-  while (lig < 85 && .2126*linear(0) + .7152*linear(8) + .0722*linear(4) < .42) lig++;
+  const luminance = () => .2126*linear(0) + .7152*linear(8) + .0722*linear(4);
+  if (light) while (lig > 18 && luminance() > .14) lig--;
+  else while (lig < 85 && luminance() < .42) lig++;
   return { h: hue, s: sat, l: lig };
 }
 
@@ -370,6 +372,22 @@ export function scheduledSkin(app, hour = new Date().getHours()) {
   return active && validSkin(night) ? night : app.skin;
 }
 
+const MODES = ["dark", "light", "system"];
+const wantsLight = globalThis.matchMedia?.("(prefers-color-scheme: light)");
+
+/** «system» sigue al aparato; el resto manda sobre él. */
+export function isLight(app, system = Boolean(wantsLight?.matches)) {
+  return app.mode === "light" || (app.mode === "system" && system);
+}
+
+function applyMode(app) {
+  const root = document.documentElement;
+  if (isLight(app)) root.dataset.mode = "light";
+  else delete root.dataset.mode;
+  // mode.js lo lee antes de pintar, cuando aún no se sabe de quién es la sesión.
+  try { localStorage.setItem("musiquita_mode", app.mode); } catch { /* sin almacenamiento */ }
+}
+
 function applySkin(skin) {
   const root = document.documentElement;
   if (skin === "original") delete root.dataset.skin;
@@ -383,8 +401,11 @@ export function getAppearance(user) {
   const key = `musiquita_appearance_${user || "guest"}`;
   try {
     const raw = JSON.parse(localStorage.getItem(key) || "{}");
+    // Antes de entrar se respeta el último modo usado en este navegador.
+    if (!raw.mode && key.endsWith("_guest")) raw.mode = localStorage.getItem("musiquita_mode");
     return {
       skin: validSkin(raw.skin) ? raw.skin : "original",
+      mode: MODES.includes(raw.mode) ? raw.mode : "dark",
       night: validSkin(raw.night) ? raw.night : "",
       start: Number.isInteger(raw.start) && raw.start>=0 && raw.start<24 ? raw.start : 21,
       end: Number.isInteger(raw.end) && raw.end>=0 && raw.end<24 ? raw.end : 8,
@@ -395,7 +416,7 @@ export function getAppearance(user) {
       scene: SCENE_IDS.includes(raw.scene) ? raw.scene : "auto",
     };
   } catch {
-    return { skin: "original", night:"", start:21, end:8, preset: "auto", bgMode: "interactive", audioReactive: true, scene: "auto" };
+    return { skin: "original", mode: "dark", night:"", start:21, end:8, preset: "auto", bgMode: "interactive", audioReactive: true, scene: "auto" };
   }
 }
 
@@ -411,10 +432,15 @@ export function saveAppearance(user, patch) {
 function applyPalette(pal) {
   if (!pal || typeof document === "undefined") return;
   const root = document.documentElement;
-  const acc = calibrateAccent(pal.accentH ?? pal.h1, pal.accentS ?? pal.s1, pal.accentL ?? pal.l1);
+  const color = [pal.accentH ?? pal.h1, pal.accentS ?? pal.s1, pal.accentL ?? pal.l1];
+  const acc = calibrateAccent(...color, isLight(ctrl.appearance));
+  const dark = calibrateAccent(...color);
+  root.style.setProperty("--accent-dark", `hsl(${dark.h}, ${dark.s}%, ${dark.l}%)`);
   root.style.setProperty("--accent", `hsl(${acc.h}, ${acc.s}%, ${acc.l}%)`);
-  root.style.setProperty("--accent-dim", `hsla(${acc.h}, ${acc.s}%, ${acc.l}%, 0.16)`);
-  root.style.setProperty("--accent-glow", `hsla(${acc.h}, ${acc.s}%, ${acc.l}%, 0.34)`);
+  // Sobre blanco, el velo del acento oscuro queda sucio: se usa el tono vivo.
+  const [dim, glow] = isLight(ctrl.appearance) ? [0.3, 0.5] : [0.16, 0.34];
+  root.style.setProperty("--accent-dim", `hsla(${dark.h}, ${dark.s}%, ${dark.l}%, ${dim})`);
+  root.style.setProperty("--accent-glow", `hsla(${dark.h}, ${dark.s}%, ${dark.l}%, ${glow})`);
   root.style.setProperty("--orb-1", `hsl(${pal.h1}, ${pal.s1}%, ${pal.l1}%)`);
   root.style.setProperty("--orb-2", `hsl(${pal.h2}, ${pal.s2}%, ${pal.l2}%)`);
   root.style.setProperty("--orb-3", `hsl(${pal.h3}, ${pal.s3}%, ${pal.l3}%)`);
@@ -587,6 +613,7 @@ function updateSkin() {
   clearTimeout(skinTimer);
   const app = ctrl.appearance;
   ctrl.activeSkin = scheduledSkin(app);
+  applyMode(app);
   applySkin(ctrl.activeSkin);
   if (!app.night) return;
   const next = new Date();
@@ -792,10 +819,11 @@ function drawFrame(t, staticOnly = false) {
     },
   ];
 
+  const light = isLight(ctrl.appearance);
   for (const orb of orbs) {
     const grad = ctx.createRadialGradient(orb.x, orb.y, 0, orb.x, orb.y, orb.r);
     grad.addColorStop(0, orb.color);
-    grad.addColorStop(1, "rgba(8, 10, 16, 0)");
+    grad.addColorStop(1, light ? orb.color.replace(/[\d.]+\)$/, "0)") : "rgba(8, 10, 16, 0)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
   }
@@ -898,6 +926,11 @@ export const atmosphere = {
 
     if (!ctrl.boundEvents) {
       ctrl.boundEvents = true;
+      wantsLight?.addEventListener?.("change", () => {
+        if (ctrl.appearance.mode !== "system") return;
+        updateSkin();
+        refreshTargetPalette();
+      });
       window.addEventListener("resize", resizeCanvas, { passive: true });
       window.addEventListener(
         "pointermove",
