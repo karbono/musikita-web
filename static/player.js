@@ -400,7 +400,10 @@ async function autoSaveRadio() {
   if (remote || state.mode !== "radio" || state.settings.radioSave !== "auto") return;
   const current = state.queue[state.index];
   // Si la radio continúa otra cola, la lista empieza donde empieza la radio.
-  const songs = () => state.queue.slice(Math.max(0, state.queue.findIndex(t => t.id === state.radioSeed?.id))).map(t => t.id);
+  const songs = () => {
+    const ids = state.queue.map(t => t.id);
+    return ids.slice(Math.max(0, ids.lastIndexOf(state.radioSeed?.id)));
+  };
   if (!state.radioList && (!current || current.id === state.radioSeed?.id)) return;
   if (state.radioList?.failed) return;
   const runId = radioRunId;

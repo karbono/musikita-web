@@ -36,9 +36,10 @@ self.addEventListener("fetch", e => {
 self.addEventListener("notificationclick", e => {
   e.notification.close();
   e.waitUntil((async () => {
-    const [tab] = await self.clients.matchAll({ type: "window" });
-    if (!tab) return self.clients.openWindow("/");
-    if (e.action === "seguir") tab.postMessage({ type: "mk-seguir" });
-    await tab.focus().catch(() => {});
+    const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (!tabs.length) return self.clients.openWindow("/");
+    // Solo hace caso la pestaña cuya lista ha terminado.
+    if (e.action === "seguir") for (const tab of tabs) tab.postMessage({ type: "mk-seguir" });
+    await tabs[0].focus().catch(() => {});
   })());
 });
