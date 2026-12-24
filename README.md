@@ -180,6 +180,7 @@ Antes de publicarlo en internet:
 
 - Publica solo MusiKita: ya hace de puente para las apps Subsonic (`/rest/*`), así que Navidrome y su panel de administración pueden quedarse en tu red.
 - Cambia las contraseñas por defecto, deja `MUSIKITA_AUTH_ESTRICTA=1` y pon `EnableTranscodingConfig = false` en Navidrome.
+- Navidrome bloquea por IP y usuario tras varios fallos. Para que vea la IP de cada cliente y no la de MusiKita, añade en `navidrome.toml` una sección `[ExtAuth]` con `TrustedSources = "127.0.0.1/32"` (la dirección desde la que conecta MusiKita) y `UserHeader = ""`.
 - Limita quién descarga con `MUSIKITA_USUARIOS_DESCARGAS`. Tras 30 credenciales erróneas en un minuto, MusiKita deja de atender esa dirección.
 - Las apps Subsonic mandan sus credenciales en la URL: configura el proxy para no guardar los parámetros en el registro.
 
