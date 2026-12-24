@@ -202,6 +202,8 @@ docker compose up -d --build
 ./install.sh --update
 ```
 
+**App de Android:** la app busca su versión nueva en este servidor antes que en GitHub. Deja `musikita.apk` y `version.json` en `app/`, dentro de la carpeta de datos (`data/app/` con Docker), y avisará a los móviles conectados. `scripts/publish-apk.sh` del repositorio de la app los sube con `MUSIKITA_APP_DESTINO=usuario@servidor:/ruta/app`.
+
 **Aviso y botón en la web:** el servidor compara sus ficheros con este repositorio cada 12 horas. Si hay cambios, el administrador ve un aviso y la lista de novedades en *Ajustes > Cuenta*, donde también puede buscarlas a mano. Para actualizar desde ahí con un botón, instala una vez el vigilante en el anfitrión (vale para Docker Compose y para `install.sh`):
 
 ```bash

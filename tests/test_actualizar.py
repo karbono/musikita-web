@@ -223,3 +223,22 @@ def test_escribir_no_sigue_enlaces(tmp_path):
     guion = (RAIZ / "deploy/actualizador.sh").read_text().split('case "${1:-}" in')[0]
     subprocess.run(["bash", "-c", guion + f'\necho x | escribir "{tmp_path}/salida"'], check=True)
     assert victima.read_text() == "intacta" and (tmp_path / "salida").read_text() == "x\n"
+
+
+def test_app_android(tmp_path, monkeypatch):
+    """La app instalada se actualiza desde su propio servidor, con sesión y solo esos dos ficheros."""
+    monkeypatch.setattr(actualizar, "APP", tmp_path)
+    monkeypatch.setattr(web, "AUTH_ESTRICTA", True)
+    monkeypatch.setattr(web, "ping_navidrome", lambda auth: auth.get("t") == "bien")
+    c = web.app.test_client()
+    ok = "?u=lulu&t=bien&s=x"
+    assert c.get("/api/app/version.json" + ok).status_code == 404
+    (tmp_path / "version.json").write_text('{"versionCode": 7}')
+    (tmp_path / "musikita.apk").write_bytes(b"0123456789")
+    (tmp_path / "otro.txt").write_text("no")
+    assert c.get("/api/app/version.json").status_code == 401
+    assert c.get("/api/app/version.json" + ok).get_json() == {"versionCode": 7}
+    r = c.get("/api/app/musikita.apk" + ok)
+    assert r.data == b"0123456789" and r.mimetype == "application/vnd.android.package-archive"
+    assert c.get("/api/app/musikita.apk" + ok, headers={"Range": "bytes=2-4"}).data == b"234"
+    assert c.get("/api/app/otro.txt" + ok).status_code == 404

@@ -17,7 +17,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import requests
-from flask import jsonify, request
+from flask import abort, jsonify, request, send_from_directory
 
 import config
 import porusuario
@@ -40,6 +40,8 @@ ESTADO = config.STATE_DIR / "actualizacion.json"
 PEDIDO = config.STATE_DIR / "actualizador.pedido"
 LISTO = config.STATE_DIR / "actualizador.listo"
 RESULTADO = config.STATE_DIR / "actualizador.json"
+# La app de Android busca aquí su versión nueva: version.json y musikita.apk. Vacío = no ofrece ninguna.
+APP = config.STATE_DIR / "app"
 
 _cerrojo = threading.Lock()
 
@@ -241,3 +243,12 @@ def registrar(app, usuario_verificado):
             RESULTADO.unlink(missing_ok=True)
             _guardar(PEDIDO, {"cuando": int(time.time())})
         return jsonify(ok=True), 202
+
+    @app.get("/api/app/<nombre>")
+    def api_app(nombre):
+        if nombre not in ("version.json", "musikita.apk"):
+            abort(404)
+        r = send_from_directory(APP, nombre, conditional=True, mimetype=None if nombre.endswith("json")
+                                else "application/vnd.android.package-archive")
+        r.headers["Cache-Control"] = "no-cache"
+        return r
