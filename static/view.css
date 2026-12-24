@@ -705,3 +705,21 @@ html[data-skin=minimal] :is(.player-bar,.card,.sidebar) { border-color:transpare
 .set-covers { margin-top:22px; }
 #history-clear { margin-top:14px; }
 @media(max-width:420px) { .set-row:has(select.input) { flex-wrap:wrap; } .set-row select.input { width:100%; max-width:none; } }
+
+/* Fin de la cola */
+.finish-bar {
+  position:fixed; z-index:58; left:50%; translate:-50% 0; bottom:calc(var(--player-h) + 18px);
+  display:flex; align-items:center; gap:10px; width:min(440px,calc(100vw - 24px)); padding:10px 8px 10px 16px;
+  border:1px solid var(--border); border-radius:14px; background:color-mix(in srgb,var(--panel,var(--bg)) 96%,var(--accent)); box-shadow:0 12px 30px #0006;
+}
+.finish-bar[hidden], .finish-bar [hidden] { display:none; }
+.finish-text { flex:1; min-width:0; display:grid; gap:1px; font-size:.92rem; }
+.finish-text span { color:var(--muted); font-size:.82rem; }
+.finish-bar button { flex:none; min-width:44px; min-height:44px; }
+body:has(#now-playing-view:not(.hidden)) .finish-bar { bottom:auto; top:calc(66px + env(safe-area-inset-top,0px)); }
+@media (max-width:820px) {
+  .finish-bar { bottom:calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom,0px) + 12px); }
+  body:has(#now-playing-view:not(.hidden)) .finish-bar { top:calc(112px + env(safe-area-inset-top,0px)); }
+}
+@media (prefers-reduced-motion:no-preference) { .finish-bar { animation:finish-in .22s ease-out; } }
+@keyframes finish-in { from { opacity:0; transform:translateY(8px); } }

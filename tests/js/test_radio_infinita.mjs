@@ -374,3 +374,78 @@ test("si el servidor rechaza la lista no insiste en cada canción", async () => 
   assert.equal(apiMock.created.length, 1);
   p.setQueueOptions({ radioSave:"manual" });
 });
+
+function endOfList(atEnd, total = 3) {
+  prepareRadio(total);
+  p.setQueueOptions({ atEnd, radioLength:0, radioSave:"manual" });
+  p.playQueue([{ id:"a", title:"A", artist:"X" }, { id:"b", title:"B", artist:"Y" }], 0);
+  apiMock.mezclaCalls.length = 0;
+  p.nextTrack({ passive:true });
+}
+
+test("al acabar la lista pregunta y «Seguir» añade música y la pone", async () => {
+  endOfList("ask");
+  assert.equal(p.state.finish, null);
+  p.nextTrack({ passive:true });
+  assert.equal(p.state.finish.phase, "ask");
+  assert.equal(p.state.playing, false);
+  assert.equal(apiMock.mezclaCalls.length, 0);
+  const run = p.continueList();
+  assert.equal(p.state.finish.phase, "loading");
+  await run; await settle();
+  assert.equal(p.state.finish, null);
+  assert.equal(p.state.index, 2);
+  assert.equal(p.state.playing, true);
+  assert.equal(p.state.mode, "radio");
+});
+
+test("cerrar el aviso o poner otra cosa lo quita sin pedir música", async () => {
+  endOfList("ask");
+  p.nextTrack({ passive:true });
+  p.dismissFinish();
+  assert.equal(p.state.finish, null);
+  p.jumpTo(1);
+  p.nextTrack({ passive:true });
+  assert.equal(p.state.finish.phase, "ask");
+  p.playQueue([{ id:"z", title:"Z", artist:"Z" }]);
+  assert.equal(p.state.finish, null);
+  assert.equal(apiMock.mezclaCalls.length, 0);
+});
+
+test("«Seguir sola» prepara la música en la última canción y no corta", async () => {
+  endOfList("go");
+  await settle();
+  assert.ok(p.state.queue.length > 2);
+  assert.equal(p.state.index, 1);
+  p.nextTrack({ passive:true });
+  assert.equal(p.state.index, 2);
+  assert.equal(p.state.finish, null);
+});
+
+test("«Parar» no avisa y sin música nueva vuelve a preguntar, sin bucles", async () => {
+  endOfList("stop");
+  p.nextTrack({ passive:true });
+  assert.equal(p.state.finish, null);
+  assert.equal(p.state.playing, false);
+  endOfList("go");
+  apiMock.mezclaHandler = async () => { throw new Error("sin mezcla"); };
+  p.playQueue([{ id:"a", title:"A" }, { id:"b", title:"B" }], 1);
+  await settle();
+  const calls = apiMock.mezclaCalls.length;
+  p.nextTrack({ passive:true });
+  await settle();
+  assert.equal(p.state.finish.phase, "ask");
+  assert.equal(apiMock.mezclaCalls.length, calls + 1);
+  p.setQueueOptions({ atEnd:"ask" });
+});
+
+test("la lista automática de una radio que continúa una cola empieza en la radio", async () => {
+  endOfList("ask");
+  p.setQueueOptions({ radioSave:"auto" });
+  p.nextTrack({ passive:true });
+  await p.continueList(); await settle();
+  assert.equal(apiMock.created.length, 1);
+  assert.equal(apiMock.created[0][1][0], "b");
+  assert.ok(!apiMock.created[0][1].includes("a"));
+  p.setQueueOptions({ radioSave:"manual" });
+});

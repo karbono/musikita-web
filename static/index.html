@@ -9,11 +9,11 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <meta name="theme-color" content="#0f172a">
-  <link rel="stylesheet" href="/static/v54/style.css">
-  <link rel="stylesheet" href="/static/v54/view.css">
-  <link rel="stylesheet" href="/static/v54/skins.css">
-  <link rel="stylesheet" href="/static/v54/light.css">
-  <script src="/static/v54/mode.js"></script>
+  <link rel="stylesheet" href="/static/v55/style.css">
+  <link rel="stylesheet" href="/static/v55/view.css">
+  <link rel="stylesheet" href="/static/v55/skins.css">
+  <link rel="stylesheet" href="/static/v55/light.css">
+  <script src="/static/v55/mode.js"></script>
 </head>
 <body>
   <div id="ambient-images" class="ambient-images" aria-hidden="true"><div class="amb-layer"></div><div class="amb-layer"></div></div>
@@ -447,12 +447,17 @@
     <div class="modal-box" id="modal-body"></div>
   </dialog>
 
+  <div id="finish-bar" class="finish-bar" role="status" hidden>
+    <div class="finish-text"><b id="finish-title"></b><span id="finish-sub"></span></div>
+    <button class="btn-primary" id="finish-go">Seguir</button>
+    <button class="btn-icon" id="finish-close" aria-label="Cerrar aviso">✕</button>
+  </div>
   <div id="undo-stack" role="status"></div>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <audio id="audio-main" preload="auto"></audio>
   <audio id="audio-preview" preload="auto"></audio>
 
-  <script type="module" src="/static/v54/app.js"></script>
+  <script type="module" src="/static/v55/app.js"></script>
 </body>
 </html>

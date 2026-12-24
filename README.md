@@ -45,6 +45,7 @@
 - **Apariencia** permite elegir modo claro, oscuro o el del sistema, combinar ocho estilos con colores y fondos, programar un estilo alternativo y organizar Inicio. Las combinaciones se guardan por cuenta en el navegador.
 - **Ajustes compartidos**: estilo, modo claro u oscuro, forma de la carátula, radio y colas se guardan en la cuenta y son los mismos en la app y en cada navegador. En Ajustes → Apariencia → Compartir ajustes, cada aparato puede compartir todo, solo colas y radio, o nada.
 - **Forma de la carátula**: la del estilo, clásica, completa, vinilo, casete, CD o polaroid. Se cambia en Ajustes → Apariencia o con el botón Vista de Ahora suena.
+- **Al terminar una lista**: un aviso pequeño ofrece seguir con música parecida. En Ajustes → Reproducción se puede cambiar a que siga sola o que pare, y activar una notificación para cuando la pestaña no está a la vista.
 - **Colas y radio** (Ajustes → Reproducción): duración de la radio (25, 50, 100 canciones o sin fin), guardar solo las radios que elijas o todas como lista, canciones por mezcla y cuántas colas anteriores se recuerdan (ninguna, 12, 30 o 50). Cada navegador guarda sus propias preferencias. La app para Android tiene las mismas opciones.
 - **Guía rápida** en Ajustes → Cuenta, con aviso en Inicio cuando hay algo nuevo que contar.
 - **Historial de colas** permite guardar una playlist sin retomar la reproducción. Se conserva el orden, incluidas las repeticiones. El límite es de 5000 temas por petición.

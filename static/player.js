@@ -17,7 +17,8 @@ const RADIO_FAIL_COOLDOWN_MS = 15000;
 export const RADIO_LENGTHS = [25, 50, 100, 0];
 export const MIX_LENGTHS = [20, 30, 50, 100];
 export const KEPT_QUEUES = [0, 12, 30, 50];
-const QUEUE_DEFAULTS = { radioLength: 0, radioSave: "manual", mixLength: 50, keptQueues: 12 };
+export const AT_END = ["ask", "go", "stop"];
+const QUEUE_DEFAULTS = { radioLength: 0, radioSave: "manual", mixLength: 50, keptQueues: 12, atEnd: "ask" };
 const QUEUE_PERSIST_MAX = 150;
 
 const hasDom = typeof document !== "undefined";
@@ -26,7 +27,7 @@ const storage = typeof localStorage !== "undefined" ? localStorage : null;
 function loadSettings() {
   try {
     const saved = { ...QUEUE_DEFAULTS, autoRadio: true, volume: 1, ...JSON.parse(storage?.getItem(SETTINGS_KEY) || "{}") };
-    for (const [key, list] of [["radioLength", RADIO_LENGTHS], ["mixLength", MIX_LENGTHS], ["keptQueues", KEPT_QUEUES], ["radioSave", ["manual", "auto"]]]) {
+    for (const [key, list] of [["radioLength", RADIO_LENGTHS], ["mixLength", MIX_LENGTHS], ["keptQueues", KEPT_QUEUES], ["radioSave", ["manual", "auto"]], ["atEnd", AT_END]]) {
       if (!list.includes(saved[key])) saved[key] = QUEUE_DEFAULTS[key];
     }
     return saved;
@@ -115,6 +116,7 @@ export const state = {
   gustosMap: {},     // clave norm(artist)|norm(title) -> "like"|"dislike"
   gustosById: {},    // videoId -> { gusto, titulo, artista }
   settings: initialSettings,
+  finish: null,      // cola terminada: { track, phase: "ask" | "loading" }
   remote: null,      // { nombre } si se controla a otro dispositivo (Musiquita Connect)
 };
 
@@ -313,7 +315,55 @@ export function restoreQueueState() {
 }
 
 function notify() {
+  settleFinish();
   for (const fn of listeners) fn(state);
+}
+
+// --- Final de la cola: preguntar si se sigue, o esperar a lo que ya venía de camino ---
+let waiting = null;   // canción en la que se quedó la cola mientras llegan más
+
+const moreComing = () => preparingRadio() || (state.mode === "radio"
+  && (state.radioBusy || state.radioDownloading || state.radioPending.length > 0));
+
+function settleFinish() {
+  const track = state.queue[state.index];
+  if (state.playing || remote || (state.finish && (state.finish.track !== track || state.index + 1 < state.queue.length))) state.finish = null;
+  if (!waiting) return;
+  if (state.playing || remote || waiting !== track) { waiting = null; return; }
+  if (state.index + 1 < state.queue.length) {
+    waiting = null;
+    playIndex(state.index + 1, { passive: true });
+  } else if (!moreComing()) {
+    waiting = null;
+    state.finish = { track, phase: "ask" };
+  }
+}
+
+function queueFinished() {
+  state.playing = false;
+  const track = state.queue[state.index], { atEnd } = state.settings;
+  if (moreComing()) waiting = track;
+  else if (atEnd === "go" && state.mode === "normal" && state.queue.length > 1) return void continueList();
+  else if (atEnd !== "stop") state.finish = { track, phase: "ask" };
+  notify();
+}
+
+/** Sigue la cola terminada con música parecida a su última canción. */
+export async function continueList() {
+  const track = state.queue[state.index];
+  if (!track || remote || state.playing || state.finish?.phase === "loading") return;
+  const mode = state.mode;
+  state.mode = "normal";   // una radio completa también se puede alargar
+  state.finish = { track, phase: "loading" };
+  waiting = track;
+  await continueWithRadio(track);
+  if (state.mode === "normal" && state.queue[state.index] === track) state.mode = mode;
+}
+
+export function dismissFinish() {
+  waiting = null;
+  state.finish = null;
+  notify();
 }
 
 export function subscribe(fn) {
@@ -349,6 +399,8 @@ async function autoSaveRadio() {
   if (savingRadio) { saveAgain = true; return; }
   if (remote || state.mode !== "radio" || state.settings.radioSave !== "auto") return;
   const current = state.queue[state.index];
+  // Si la radio continúa otra cola, la lista empieza donde empieza la radio.
+  const songs = () => state.queue.slice(Math.max(0, state.queue.findIndex(t => t.id === state.radioSeed?.id))).map(t => t.id);
   if (!state.radioList && (!current || current.id === state.radioSeed?.id)) return;
   if (state.radioList?.failed) return;
   const runId = radioRunId;
@@ -356,14 +408,14 @@ async function autoSaveRadio() {
   try {
     if (!state.radioList) {
       const now = new Date();
-      const ids = state.queue.map(t => t.id);
+      const ids = songs();
       const name = `Radio: ${state.radioSeed?.title || current.title} · ${now.getDate()}/${now.getMonth() + 1}`;
       const list = (await sub.createPlaylist(name, ids))?.playlist?.id;
       if (runId !== radioRunId) return;
       state.radioList = list ? { id: list, ids } : { failed: true };
     } else {
       const { id, ids } = state.radioList;
-      const fresh = state.queue.map(t => t.id).filter(song => !ids.includes(song));
+      const fresh = songs().filter(song => !ids.includes(song));
       if (fresh.length) {
         await sub.updatePlaylist(id, { songIdToAdd: fresh });
         ids.push(...fresh);
@@ -458,6 +510,9 @@ function playIndex(idx, { passive = false } = {}) {
   saveQueueState({ passive });
   maybeRefill();
   void autoSaveRadio();
+  // «Seguir sola»: la música siguiente se busca durante la última canción, para que no haya corte.
+  if (state.settings.atEnd === "go" && state.mode === "normal" && state.repeat === "off" && !state.shuffle
+    && state.queue.length > 1 && idx === state.queue.length - 1) void continueWithRadio(track);
 }
 
 export function playQueue(tracks, startIndex = 0) {
@@ -748,6 +803,8 @@ export function nextTrack({ passive = false } = {}) {
     playIndex(state.index + 1, { passive });
   } else if (state.repeat === "all") {
     playIndex(0, { passive });
+  } else if (passive) {
+    queueFinished();
   } else {
     state.playing = false;
     notify();
@@ -1075,6 +1132,7 @@ async function startAutoRadio(seedTrack, runId) {
       if (!state.radioPending.length && state.queue.length >= 2 && remaining <= RADIO_REFILL_AHEAD) {
         void maybeRefill();
       }
+      if (waiting) notify();
     }
   }
 }
@@ -1146,6 +1204,7 @@ async function pumpRadioDownloads(runId) {
       if (state.mode === "radio" && !state.radioPending.length) {
         void maybeRefill();
       }
+      if (waiting) notify();
     }
   }
 }
@@ -1247,6 +1306,7 @@ export async function maybeRefill() {
       await refillRadio(runId);
     } finally {
       if (runId === radioRunId) state.radioBusy = false;
+      if (waiting) notify();
     }
   }
 }

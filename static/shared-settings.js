@@ -33,6 +33,7 @@ export function settle(server, sent, now) {
   return { apply, known };
 }
 
+const AT_END = { ask: "preguntar", go: "seguir", stop: "nada" };
 const scopeKey = () => userKey("mk-share");
 const knownKey = () => userKey("mk-share-known");
 export const shareScope = () => { const v = read(scopeKey(), "all"); return Object.hasOwn(SCOPES, v) ? v : "all"; };
@@ -42,6 +43,7 @@ function local() {
   const values = {
     estilo: app.skin, modo: app.mode, caratula: COVER_IDS[currentLook().cover],
     radioAuto: s.autoRadio, radioLargo: s.radioLength, radioGuardar: s.radioSave, mezclaLargo: s.mixLength, colas: s.keptQueues,
+    alTerminar: AT_END[s.atEnd],
   };
   return Object.fromEntries(Object.entries(values).filter(([key]) => scope === "all" || (scope === "listening" && !LOOK.includes(key))));
 }
@@ -57,6 +59,8 @@ function applyHere(values) {
     ["mezclaLargo","mixLength",player.MIX_LENGTHS], ["colas","keptQueues",player.KEPT_QUEUES]]) {
     if (list.includes(values[key])) queue[own] = values[key];
   }
+  const atEnd = Object.keys(AT_END).find(key => AT_END[key] === values.alTerminar);
+  if (atEnd) queue.atEnd = atEnd;
   if (Object.keys(queue).length) player.setQueueOptions(queue);
 }
 

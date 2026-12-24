@@ -3320,6 +3320,7 @@ AJUSTES_VALIDOS = {
     "radioGuardar": ("manual", "auto"),
     "mezclaLargo": (20, 30, 50, 100),
     "colas": (0, 12, 30, 50),
+    "alTerminar": ("preguntar", "seguir", "nada"),
 }
 
 

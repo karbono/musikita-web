@@ -5,6 +5,7 @@ import * as player from "./player.js";
 import { icon, esc, mountRows, scrollToRow, retry, read, write } from "./widgets.js";
 import { refreshStage, closeLook, coverButtons, currentLook, setLook } from "./stage.js";
 import { guidePending, guideSeen, openGuide } from "./guide.js";
+import { finishNotices, initFinish, setFinishNotices } from "./finish.js";
 let atmosphere, THEME_PRESETS, SCENES, SKINS, plainSkin, scheduledSkin;
 const FAMILIAS = [
   { label: "Mix general", value: "" },
@@ -3541,6 +3542,8 @@ function openSettingsModal(opts = {}) {
           ${selector("set-radio-save", "playlist", "Guardar radios", cfg.radioSave, [["manual","Solo si pulso guardar"],["auto","Todas"]])}
           ${selector("set-mix-length", "shuffle", "Canciones por mezcla", cfg.mixLength, player.MIX_LENGTHS.map(n => [n, n + " canciones"]))}
           ${selector("set-kept", "queue", "Recordar colas", cfg.keptQueues, player.KEPT_QUEUES.map(n => [n, n ? "Últimas " + n : "Ninguna"]))}
+          ${selector("set-at-end", "next", "Al terminar una lista", cfg.atEnd, [["ask","Preguntar"],["go","Seguir sola"],["stop","Parar"]])}
+          ${"Notification" in window ? interruptor("set-end-notice", "clock", "Avisar fuera de esta pestaña", "Notificación sin sonido al terminar la lista.", finishNotices()) : ""}
           <button class="set-row" data-queues>${fila("clock","Historial de colas","Retoma una cola anterior o guárdala como lista.")}${icon("arrow")}</button>
           <h3>Al escuchar</h3>
           ${interruptor("set-prefetch", "next", "Precargar el siguiente tema", "Hasta 12 MB por canción. Se pausa en aleatorio y con ahorro de datos.", player.state.settings.prefetch ?? matchMedia("(pointer:fine)").matches)}
@@ -3687,14 +3690,20 @@ function openSettingsModal(opts = {}) {
     poner("set-radio-save", cfg.radioSave === "auto" ? "Cada radio se convierte en una lista al llegar a la segunda canción." : "El botón de guardar está en la cola.");
     poner("set-mix-length", "Al empezar una mezcla por género o rápida. Sigue sola al acabarse.");
     poner("set-kept", cfg.keptQueues ? "Las colas que sustituyes o vacías pasan al historial." : "Las colas nuevas no se guardan. Las anteriores siguen en el historial.");
+    poner("set-at-end", { ask:"Un aviso pequeño te ofrece seguir con música parecida.", go:"Añade música parecida durante la última canción.", stop:"La música se detiene sin avisar." }[cfg.atEnd]);
   };
-  for (const [id, key] of [["set-radio-length","radioLength"],["set-radio-save","radioSave"],["set-mix-length","mixLength"],["set-kept","keptQueues"]]) {
+  for (const [id, key] of [["set-radio-length","radioLength"],["set-radio-save","radioSave"],["set-mix-length","mixLength"],["set-kept","keptQueues"],["set-at-end","atEnd"]]) {
     get(id).onchange = e => {
-      player.setQueueOptions({ [key]: key === "radioSave" ? e.target.value : Number(e.target.value) });
+      player.setQueueOptions({ [key]: ["radioSave","atEnd"].includes(key) ? e.target.value : Number(e.target.value) });
       colaHints();
     };
   }
   colaHints();
+  get("set-end-notice")?.addEventListener("change", async e => {
+    const box = e.target, wanted = box.checked;
+    box.checked = await setFinishNotices(box.checked);
+    if (wanted && !box.checked && Notification.permission === "denied") toast("El navegador tiene bloqueadas las notificaciones de esta web");
+  });
   const pintarForma = ({ view, cover }) => {
     for (const b of get("set-covers").children) b.setAttribute("aria-pressed", String(b.value === cover));
     get("set-cover-hint").textContent = view === "minimal" ? "Ahora usas la vista Anillo, que tiene su propia forma." : "También en Ahora suena, en el botón Vista.";
@@ -3848,6 +3857,7 @@ async function boot() {
   updateUserBadgeUI();
   player.loadGustos();
   initListening(ui);
+  initFinish();
   player.restoreQueueState();
   if (localStorage.getItem("musikita_np_media") === "video") {
     import("./videoclip.js").then(({ initVideoclip }) => initVideoclip({ toast }))
