@@ -1425,7 +1425,7 @@ function renderHome() {
       <button class="btn-sm" id="welcome-close">Ahora no</button>
     </section>
     <section id="guide-card" class="panel section" hidden>
-      <h2>Novedades</h2><p class="muted">Carátula en casete, vinilo o CD, y ajustes para la radio y las colas.</p>
+      <h2>Novedades</h2><p class="muted">Modo claro y los mismos ajustes en la app y en la web.</p>
       <div class="row gap-sm"><button class="btn-primary" id="guide-open">Ver guía</button>
       <button class="btn-sm" id="guide-close">Ahora no</button></div>
     </section>
@@ -3475,6 +3475,10 @@ function openSettingsModal(opts = {}) {
             <div class="np-pick" id="set-covers" role="group" aria-labelledby="set-cover-label">${coverButtons()}</div>
             <p class="set-hint" id="set-cover-hint"></p>
           </div>
+          <div class="set-covers">
+            ${selector("set-share", "sync", "Compartir ajustes", "", [])}
+            <p class="set-hint" id="set-share-hint"></p>
+          </div>
           <details class="skin-custom">
             <summary>Programar y guardar estilos</summary>
             <div class="skin-fields">
@@ -3664,7 +3668,7 @@ function openSettingsModal(opts = {}) {
   showFavorites();
   pintar();
   verPestana(opts.scrollTo === "import" ? "reproduccion" : opts.tab || "apariencia");
-  modalDialog.showModal();
+  if (!modalDialog.open) modalDialog.showModal();
   get("set-close").onclick = () => modalDialog.close();
   if (opts.scrollTo === "import") get("imp-open").focus();
   get("imp-open").onclick = () => openImportModal();
@@ -3700,6 +3704,29 @@ function openSettingsModal(opts = {}) {
     if (option) pintarForma(setLook({ cover: option.value }));
   };
   pintarForma(currentLook());
+  import("./shared-settings.js").then(share => {
+    const select = get("set-share");
+    if (!select) return;
+    const hints = {
+      all: "Estilo, carátula, colas y radio son los mismos en la app y en tus navegadores.",
+      listening: "Este navegador tiene su propio estilo y carátula.",
+      none: "Lo que cambies aquí no afecta a tus otros aparatos.",
+    };
+    const show = () => { get("set-share-hint").textContent = hints[select.value]; };
+    select.innerHTML = Object.entries(share.SCOPES).map(([id,name]) => `<option value="${id}">${name}</option>`).join("");
+    select.value = share.shareScope();
+    show();
+    select.onchange = () => { show(); void share.setShareScope(select.value); };
+    // Si cambian desde otro aparato con esta hoja abierta, se vuelve a pintar.
+    share.onApplied(() => {
+      if (!modalDialog.open || !select.isConnected) return;
+      const top = modalBody.querySelector(".set-scroll").scrollTop;
+      openSettingsModal({ tab: tabButtons.find(t => t.getAttribute("aria-selected") === "true")?.dataset.setTab });
+      modalBody.querySelector(".set-scroll").scrollTop = top;
+    });
+    modalBody.querySelector(".settings-sheet").addEventListener("click", share.shareSoon);
+    modalBody.querySelector(".settings-sheet").addEventListener("change", share.shareSoon);
+  }).catch(() => {});
   modalBody.querySelector("[data-queues]").onclick = () => navigate("#history");
   get("set-guide").onclick = () => openGuide(ui);
   get("set-autoradio").onchange = e => player.setAutoRadio(e.target.checked);
@@ -3828,6 +3855,7 @@ async function boot() {
   }
   import("./sync.js").then(({ initSync }) => initSync({ toast, onTick: updateActiveLyricLine }))
     .catch(() => toast("No se pudo conectar con otros dispositivos"));
+  import("./shared-settings.js").then(({ initShare }) => initShare()).catch(() => {});
   import("./updates.js").then(({ initUpdates }) => initUpdates({ toast })).catch(() => {});
   refreshDlBadge();
   refreshSidebarPlaylists();

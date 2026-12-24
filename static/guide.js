@@ -2,11 +2,12 @@
 import { userKey } from "./api.js";
 import { icon, read, write } from "./widgets.js";
 
-const VERSION = 2;
+const VERSION = 3;
 export const STEPS = [
   ["disc", "Un reproductor a tu gusto", "En Ahora suena, pulsa <b>Vista</b> para cambiar la disposición o convertir la carátula en vinilo, casete o CD. Los estilos están en Ajustes → Apariencia."],
   ["radio", "Colas y radio", "En Ajustes → Reproducción eliges cuánto dura una radio, si las radios se guardan solas y cuántas colas anteriores se recuerdan."],
   ["clock", "Vuelve a una cola anterior", "Al poner otra música, la cola que sonaba pasa al Historial de colas: puedes retomarla donde estaba o guardarla como lista."],
+  ["sync", "Los mismos ajustes en todas partes", "El estilo, la carátula, la radio y las colas se comparten con la app. Si quieres otro estilo aquí, cámbialo en Ajustes → Apariencia → Compartir ajustes."],
   ["down", "Trae tu música", "Importa tus listas de YouTube Music, Spotify o Deezer desde Ajustes → Reproducción."],
 ];
 const key = () => userKey("mk-guide");

@@ -3310,6 +3310,59 @@ def _sync_activo(reg, ahora):
     return reg["activo"] if reg["activo"] and _sync_vivo(reg, reg["activo"], ahora) else None
 
 
+# Ajustes que comparten la app y la web. Se guardan por cuenta y manda el último cambio.
+AJUSTES_VALIDOS = {
+    "estilo": ("original", "material", "crystal", "amoled", "nordic", "hifi", "neon", "minimal"),
+    "modo": ("system", "light", "dark"),
+    "caratula": ("estilo", "clasica", "completa", "vinilo", "casete", "cd", "polaroid"),
+    "radioAuto": (True, False),
+    "radioLargo": (0, 25, 50, 100),
+    "radioGuardar": ("manual", "auto"),
+    "mezclaLargo": (20, 30, 50, 100),
+    "colas": (0, 12, 30, 50),
+}
+
+
+def _ajustes_limpios(crudo):
+    """Solo claves y valores conocidos (True no vale por 1, ni 0 por False)."""
+    if not isinstance(crudo, dict):
+        return {}
+    return {k: v for k, v in crudo.items()
+            if any(type(v) is type(x) and v == x for x in AJUSTES_VALIDOS.get(k, ()))}
+
+
+def _ajustes_registro(user, reg):
+    if reg.get("ajustes") is None:
+        datos = {}
+        try:
+            datos = json.loads((SYNC_DIR / "ajustes" / f"{user}.json").read_text())
+        except FileNotFoundError:
+            pass
+        except ValueError:
+            app.logger.warning("Ajustes ilegibles de %s: se empieza de cero", user)
+        v = datos.get("v") if isinstance(datos, dict) else 0
+        reg["ajustes"] = {"v": v if isinstance(v, int) else 0,
+                          "valores": _ajustes_limpios(datos.get("valores") if isinstance(datos, dict) else None)}
+    return reg["ajustes"]
+
+
+def _ajustes_version(user, reg):
+    try:
+        return _ajustes_registro(user, reg)["v"]
+    except OSError:
+        return 0
+
+
+def _ajustes_volcar(user, ajustes):
+    carpeta = SYNC_DIR / "ajustes"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    tmp = carpeta / f".{user}.json.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(ajustes, f)
+    os.replace(tmp, carpeta / f"{user}.json")
+
+
 def _sync_respuesta(reg, ahora, comandos=None, breve_para=None):
     """`breve_para`: dispositivo que no quiere de vuelta la cola que el mismo mando."""
     activo = _sync_activo(reg, ahora)
@@ -3450,7 +3503,34 @@ def sync_estado():
         return err
     with _sync_lock:
         reg = _sync_registro(user)
-        return jsonify(_sync_respuesta(reg, time.time()))
+        return jsonify({**_sync_respuesta(reg, time.time()), "ajustes": _ajustes_version(user, reg)})
+
+
+@app.route("/api/sync/ajustes", methods=["GET", "POST"])
+def sync_ajustes():
+    """GET: los ajustes de la cuenta. POST {cambios, iniciales}: `cambios` manda siempre;
+    `iniciales` (lo que ya tenía un aparato al estrenarse) solo rellena lo que falte."""
+    user, err = usuario_sync()
+    if err:
+        return err
+    datos = {}
+    if request.method == "POST":
+        datos, err = _sync_cuerpo()
+        if err:
+            return err
+    with _sync_lock:
+        try:
+            reg = _sync_registro(user)
+            actual = _ajustes_registro(user, reg)
+            valores = {**_ajustes_limpios(datos.get("iniciales")), **actual["valores"],
+                       **_ajustes_limpios(datos.get("cambios"))}
+            if valores != actual["valores"]:
+                nuevo = {"v": actual["v"] + 1, "valores": valores}
+                _ajustes_volcar(user, nuevo)
+                reg["ajustes"] = actual = nuevo
+        except OSError:
+            return jsonify({"error": "no se pudieron guardar los ajustes"}), 503
+        return jsonify(actual)
 
 
 @app.post("/api/sync/latido")
@@ -3508,7 +3588,7 @@ def sync_latido():
             _sync_volcar(user, reg, forzar=cambio_importante)
         comandos = reg["cmds"].pop(dev, [])
         breve = dev if datos.get("breve") is True else None
-        return jsonify(_sync_respuesta(reg, ahora, comandos, breve))
+        return jsonify({**_sync_respuesta(reg, ahora, comandos, breve), "ajustes": _ajustes_version(user, reg)})
 
 
 @app.post("/api/sync/comando")

@@ -218,6 +218,43 @@ class TestLatidoEstado(SyncBase):
         self.assertIsNone(j["activo"])
 
 
+class TestAjustes(SyncBase):
+    URL = "/api/sync/ajustes"
+
+    def cambiar(self, user="ana", **cuerpo):
+        return self.c.post(self.URL + self.q(user), json=cuerpo)
+
+    def test_se_guardan_por_cuenta_y_avisan_en_el_latido(self):
+        self.assertEqual(self.c.get(self.URL + self.q()).get_json(), {"v": 0, "valores": {}})
+        r = self.cambiar(cambios={"estilo": "neon", "radioLargo": 50}).get_json()
+        self.assertEqual(r, {"v": 1, "valores": {"estilo": "neon", "radioLargo": 50}})
+        self.assertEqual(self.latido(A).get_json()["ajustes"], 1)
+        self.assertEqual(self.estado_get().get_json()["ajustes"], 1)
+        self.assertEqual(self.c.get(self.URL + self.q("bea")).get_json()["valores"], {})
+        # Repetir lo mismo no despierta a los demás aparatos.
+        self.assertEqual(self.cambiar(cambios={"estilo": "neon"}).get_json()["v"], 1)
+        # Sobreviven a un reinicio.
+        web._sync.clear()
+        self.assertEqual(self.c.get(self.URL + self.q()).get_json(), r)
+
+    def test_iniciales_solo_rellenan_huecos(self):
+        self.cambiar(cambios={"estilo": "neon"})
+        r = self.cambiar(iniciales={"estilo": "hifi", "colas": 30}).get_json()
+        self.assertEqual(r["valores"], {"estilo": "neon", "colas": 30})
+
+    def test_descarta_lo_desconocido(self):
+        r = self.cambiar(cambios={"estilo": "<b>", "colas": False, "radioAuto": 1, "modo": ["dark"], "otro": 1})
+        self.assertEqual(r.get_json(), {"v": 0, "valores": {}})
+        self.assertEqual(self.cambiar(cambios="x").status_code, 200)
+        self.assertEqual(self.c.post(self.URL + self.q(), data="[]").status_code, 400)
+
+    def test_exige_usuario_y_no_acepta_lo_que_no_guarda(self):
+        self.assertEqual(self.c.get(self.URL).status_code, 401)
+        with patch.object(web, "_ajustes_volcar", side_effect=OSError):
+            self.assertEqual(self.cambiar(cambios={"estilo": "neon"}).status_code, 503)
+        self.assertEqual(self.c.get(self.URL + self.q()).get_json()["v"], 0)
+
+
 class TestValidacion(SyncBase):
     def test_dev_invalido(self):
         for dev in ("corto", "x" * 65, "con espacio!", "a/b/c/d/e/f", "", None, 123):

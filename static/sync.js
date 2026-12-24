@@ -6,6 +6,7 @@
 //    (progreso extrapolado) y los controles se envian como comandos.
 import { getAuth, conAuth, sub, webFetch } from "./api.js";
 import * as player from "./player.js";
+import { noteVersion } from "./shared-settings.js";
 
 const MS_ACTIVO = 2000;     // reproduciendo, o hay otro dispositivo activo
 const MS_REPOSO = 10000;    // visible, sin reproducir y sin nadie mas activo
@@ -228,6 +229,7 @@ function rapido() {
 async function procesar(r, reclama) {
   if (!r || typeof r !== "object") return;
   last = { r, at: performance.now() };
+  noteVersion(r.ajustes);
   actualizarNombre(r.dispositivos);
   for (const c of r.comandos || []) {
     try { await aplicarComando(c, r); } catch { /* una orden mala no para el resto */ }
