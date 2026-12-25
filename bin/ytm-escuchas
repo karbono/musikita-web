@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import unicodedata
+from contextlib import closing
 from pathlib import Path
 
 _REPO_DIR = str(Path(__file__).resolve().parent.parent)
@@ -42,8 +43,7 @@ def normalizar(nombre):
 
 
 def abrir():
-    DB.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB)
+    con = porusuario.abrir_escuchas(DB)
     con.executescript("""
         CREATE TABLE IF NOT EXISTS escuchas(
             ts       INTEGER NOT NULL,
@@ -87,38 +87,38 @@ def reciente(con, usuario, artistas, titulo, ts):
 
 
 def main():
-    con = abrir()
-    cursor = cursor_guardado(con)
-    ultimo, nuevos, vistos = cursor, 0, 0
-    for entrada in lineas_journal(cursor):
-        ultimo = entrada.get("__CURSOR") or ultimo
-        mensaje = entrada.get("MESSAGE") or ""
-        if isinstance(mensaje, list):   # journald devuelve lista si el campo es binario
-            continue
-        msg = RE_MSG.search(mensaje)
-        if not msg or msg.group(1) not in INTERESAN:
-            continue
-        artista = RE_ARTISTA.search(mensaje)
-        titulo = RE_TITULO.search(mensaje)
-        if not artista or not titulo:
-            continue
-        vistos += 1
-        ts = int(entrada.get("__REALTIME_TIMESTAMP", "0")) // 1_000_000
-        usuario = RE_USUARIO.search(mensaje)
-        usuario = usuario.group(1) if usuario else None
-        if usuario and (usuario.lower() in IGNORAR or porusuario.canon(usuario) in IGNORAR):
-            continue
-        datos = (usuario, artista.group(1), titulo.group(1))
-        if reciente(con, *datos, ts):
-            continue
-        con.execute("INSERT INTO escuchas(ts,usuario,artistas,titulo,fuente) VALUES(?,?,?,?,?)",
-                    (ts, *datos, INTERESAN[msg.group(1)]))
-        nuevos += 1
-    if ultimo and ultimo != cursor:
-        con.execute("INSERT OR REPLACE INTO estado VALUES('cursor',?)", (ultimo,))
-    con.commit()
-    total = con.execute("SELECT COUNT(*) FROM escuchas").fetchone()[0]
-    print(f"lineas con tema: {vistos} · escuchas nuevas: {nuevos} · total: {total}")
+    with closing(abrir()) as con:
+        cursor = cursor_guardado(con)
+        ultimo, nuevos, vistos = cursor, 0, 0
+        for entrada in lineas_journal(cursor):
+            ultimo = entrada.get("__CURSOR") or ultimo
+            mensaje = entrada.get("MESSAGE") or ""
+            if isinstance(mensaje, list):   # journald devuelve lista si el campo es binario
+                continue
+            msg = RE_MSG.search(mensaje)
+            if not msg or msg.group(1) not in INTERESAN:
+                continue
+            artista = RE_ARTISTA.search(mensaje)
+            titulo = RE_TITULO.search(mensaje)
+            if not artista or not titulo:
+                continue
+            vistos += 1
+            ts = int(entrada.get("__REALTIME_TIMESTAMP", "0")) // 1_000_000
+            usuario = RE_USUARIO.search(mensaje)
+            usuario = usuario.group(1) if usuario else None
+            if usuario and (usuario.lower() in IGNORAR or porusuario.canon(usuario) in IGNORAR):
+                continue
+            datos = (usuario, artista.group(1), titulo.group(1))
+            if reciente(con, *datos, ts):
+                continue
+            con.execute("INSERT INTO escuchas(ts,usuario,artistas,titulo,fuente) VALUES(?,?,?,?,?)",
+                        (ts, *datos, INTERESAN[msg.group(1)]))
+            nuevos += 1
+        if ultimo and ultimo != cursor:
+            con.execute("INSERT OR REPLACE INTO estado VALUES('cursor',?)", (ultimo,))
+        con.commit()
+        total = con.execute("SELECT COUNT(*) FROM escuchas").fetchone()[0]
+        print(f"lineas con tema: {vistos} · escuchas nuevas: {nuevos} · total: {total}")
 
 
 if __name__ == "__main__":

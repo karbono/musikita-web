@@ -47,6 +47,7 @@ export const ytm = {
   gustos: async () => ({}),
   bajar: async () => {},
   cola: async () => [],
+  oirUrl: (v) => "/api/oir/" + v,
 };
 `
 );
@@ -448,4 +449,29 @@ test("la lista automática de una radio que continúa una cola empieza en la rad
   assert.equal(apiMock.created[0][1][0], "b");
   assert.ok(!apiMock.created[0][1].includes("a"));
   p.setQueueOptions({ radioSave:"manual" });
+});
+
+test("startRadioFromPreview arranca radio con temas de biblioteca y deja el resto en radioPending", async () => {
+  apiMock.searchHandler = async (q) => {
+    if (String(q).includes("Conocida")) {
+      return { song: [{ id: "nav-1", title: "Conocida", artist: "SFDK", duration: 200 }] };
+    }
+    return { song: [] };
+  };
+  apiMock.mezclaHandler = async () => ({
+    temas: [
+      { id: "yt-new-0", titulo: "Inedita Semilla", artista: "ToteKing", ya: false },
+      { id: "yt-ya-1", titulo: "Conocida", artista: "SFDK", ya: true },
+      { id: "yt-new-2", titulo: "Otra Nueva", artista: "Shotta", ya: false },
+    ],
+  });
+  p.playPreview("yt-new-0", "Inedita Semilla", "ToteKing");
+  assert.equal(p.state.preview?.videoId, "yt-new-0");
+  await p.startRadioFromPreview();
+  assert.equal(p.state.mode, "radio");
+  assert.equal(p.state.preview, null);
+  assert.equal(p.state.queue[0]?.id, "nav-1");
+  assert.equal(p.state.playing, true);
+  assert.ok(p.state.radioSeenIds.includes("yt-new-0"));
+  assert.ok(p.state.radioSeenIds.includes("yt-new-2"));
 });

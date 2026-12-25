@@ -1195,8 +1195,8 @@ input[type="range"]::-moz-range-thumb {
   padding: 6px 10px 6px 14px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: 340px;
+  gap: 8px;
+  max-width: min(390px, calc(100vw - 24px));
   z-index: 30;
 }
 .preview-dot {
@@ -1369,7 +1369,7 @@ input[type="range"]::-moz-range-thumb {
   .now-playing[data-mob-tab="lyrics"] .np-stage,
   .now-playing[data-mob-tab="queue"] .np-stage { display: none; }
   .now-playing:not([data-mob-tab="lyrics"]):not([data-mob-tab="queue"]) .np-side { display: none; }
-  .preview-pill { bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 10px); }
+  .preview-pill { right: 12px; bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 10px); }
   .toast { bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 14px); }
 }
 

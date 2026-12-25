@@ -70,42 +70,54 @@ def limpiar(nombre):
 GENEROS = {
     "reggaeton":  ["reggaeton", "reggeaton", "perreo", "urbano latino", "latin urban", "urban", "urbano",
                    "dembow", "corridos tumbados", "corrido", "corridos", "norteno", "regional mexicano"],
-    "rap":        ["rap", "hip hop", "hip-hop", "spanish hip hop", "spanish hip-hop",
+    "rap":        ["rap", "hip hop", "hip-hop", "hip-hop/rap", "rap/hip hop", "spanish hip hop", "spanish hip-hop",
                    "spanish rap", "rap espanol", "boom bap", "underground hip-hop",
                    "venezuelan hip hop", "argentine hip hop", "mexican hip hop", "freestyle", "rap latino"],
     "trap":       ["trap", "latin trap", "trap latino"],
-    "salsa":      ["salsa", "tropical", "timba", "son cubano", "plena", "latin jazz"],
+    "salsa":      ["salsa", "salsa y tropical", "musica tropical", "tropical", "timba", "son cubano", "plena", "latin jazz"],
     "merengue":   ["merengue"],
     "bachata":    ["bachata"],
     "cumbia":     ["cumbia", "cumbia villera", "vallenato"],
     "flamenco":   ["flamenco", "rumba", "copla", "sevillanas", "sevillana", "flamenco pop", "rumba flamenca", "nuevo flamenco"],
-    "pop":        ["pop", "latin pop", "spanish pop", "synthpop", "electropop", "alternative pop",
+    "pop":        ["pop", "latin pop", "pop latino", "spanish pop", "pop en espanol", "synthpop", "electropop", "alternative pop",
                    "bedroom pop", "dance pop", "k-pop", "pop rock", "balada", "ballad"],
-    "rock":       ["rock", "hard rock", "classic rock", "rock en espanol"],
-    "indie":      ["indie", "indie rock", "indie pop"],
+    "rock":       ["rock", "hard rock", "classic rock", "rock en espanol", "rock y alternativo"],
+    "indie":      ["indie", "indie rock", "indie pop", "alternativa", "alternativo", "alternative"],
     "punk":       ["punk", "punk rock", "hardcore"],
     "metal":      ["metal", "heavy metal", "death metal", "thrash metal"],
     "electronica":["electronic", "electronica", "edm", "house", "deep house", "techno",
                    "downtempo", "ambient", "drum and bass", "dubstep", "tech house", "phonk",
                    "trance", "synthwave", "electro", "dance", "garage", "breakbeat"],
-    "clasica":    ["classical", "modern classical", "neoclassical", "contemporary classical",
-                   "piano", "instrumental", "soundtrack", "composer", "cello", "violin", "soprano",
-                   "opera", "orchestral", "score", "lo-fi", "lofi", "chillhop", "lo-fi hip hop", "chill", "relax"],
+    "clasica":    ["classical", "clasica", "modern classical", "neoclassical", "contemporary classical",
+                   "piano", "instrumental", "soundtrack", "banda sonora", "peliculas/juegos", "composer",
+                   "cello", "violin", "soprano", "opera", "orchestral", "score",
+                   "lo-fi", "lofi", "chillhop", "lo-fi hip hop", "chill", "relax"],
     "jazz":       ["jazz", "blues"],
-    "soul":       ["soul", "rnb", "r&b", "neo-soul", "funk"],
+    "soul":       ["soul", "rnb", "r&b", "r&b/soul", "soul & funk", "neo-soul", "funk"],
     "reggae":     ["reggae", "dancehall", "ska"],
-    "folk":       ["folk", "country", "singer-songwriter", "cantautor", "acoustic", "trova", "bossa nova",
-                   "tango", "bolero", "mpb"],
-    "afrobeats":  ["afrobeats", "afrobeat"],
+    "folk":       ["folk", "country", "singer-songwriter", "cantautor", "cantautores", "acoustic", "trova",
+                   "bossa nova", "musica brasilena", "tango", "bolero", "mpb"],
+    "afrobeats":  ["afrobeats", "afrobeat", "musica africana"],
 }
-AMPLIOS = {"latin": "latino", "latino": "latino", "world": "latino"}
+AMPLIOS = {"latin": "latino", "latino": "latino", "musica latina": "latino", "world": "latino"}
 SIN_GENERO = "otros"
 DE_TAG = {tag: genero for genero, tags in GENEROS.items() for tag in tags}
+DEEZER_GENEROS = {
+    132: "pop", 116: "rap", 122: "reggaeton", 152: "rock", 113: "electronica",
+    165: "soul", 85: "indie", 106: "electronica", 466: "folk", 144: "reggae",
+    129: "jazz", 67: "salsa", 98: "clasica", 464: "metal", 173: "clasica",
+    169: "soul", 153: "jazz", 71: "cumbia", 197: "latino", 75: "folk", 2: "afrobeats",
+}
+
+
+def _sin_acentos(texto):
+    plano = unicodedata.normalize("NFKD", texto or "")
+    return "".join(c for c in plano if not unicodedata.combining(c))
 
 
 def genero_de_tags(tags):
     """El primer tag reconocible; los amplios solo si no hay nada mejor."""
-    limpios = [t.strip().lower() for t in tags if t and t.strip()]
+    limpios = [_sin_acentos(t.strip().lower()) for t in tags if t and t.strip()]
     for tag in limpios:
         if tag in DE_TAG:
             return DE_TAG[tag]
@@ -115,19 +127,109 @@ def genero_de_tags(tags):
     return SIN_GENERO
 
 
+_ITUNES_BLOQUEADO = False
+
+
+def _deezer_json(resp):
+    resp.raise_for_status()
+    datos = resp.json()
+    if isinstance(datos, dict) and "error" in datos:
+        raise RuntimeError(f"Deezer error: {datos['error']}")
+    return datos
+
+
+def genero_catalogo(con, artista):
+    """Genero desde catalogos abiertos sin clave (iTunes ES + Deezer), cacheado en cache_lastfm.
+    Devuelve un genero (o SIN_GENERO si ninguna fuente lo conoce) o Fallo() si falla la red/cuota."""
+    global _ITUNES_BLOQUEADO
+    if not (artista or "").strip():
+        return SIN_GENERO
+    clave = json.dumps({"artist": artista}, ensure_ascii=False)
+    fila = con.execute("SELECT payload, ts FROM cache_lastfm WHERE metodo='cat.genre' AND clave=?",
+                       (clave,)).fetchone()
+    if fila:
+        datos_c = json.loads(fila[0])
+        gen_c = datos_c.get("genero") or SIN_GENERO
+        ttl = 86400 if gen_c == SIN_GENERO else CACHE_DIAS * 86400
+        if time.time() - fila[1] < ttl:
+            return gen_c
+    objetivo = normalizar(artista)
+    if not objetivo:
+        return SIN_GENERO
+    itunes_ok, deezer_ok = False, False
+    genero = SIN_GENERO
+    hdrs = {"User-Agent": "MusiKita/1.0"}
+    if not _ITUNES_BLOQUEADO:
+        try:
+            r = requests.get("https://itunes.apple.com/search",
+                             params={"term": artista, "entity": "musicArtist", "country": "ES", "limit": 5},
+                             headers=hdrs, timeout=10)
+            if r.status_code in (403, 429):
+                _ITUNES_BLOQUEADO = True
+            else:
+                r.raise_for_status()
+                itunes_ok = True
+                for item in (r.json().get("results") or []):
+                    if normalizar(item.get("artistName") or "") == objetivo:
+                        genero = genero_de_tags([item.get("primaryGenreName") or ""])
+                        break
+        except Exception:
+            pass
+    if genero in (SIN_GENERO, "latino"):
+        try:
+            datos_dz = _deezer_json(requests.get("https://api.deezer.com/search/artist",
+                                                 params={"q": artista, "limit": 5}, headers=hdrs, timeout=10))
+            hit = next((x for x in (datos_dz.get("data") or [])
+                        if normalizar(x.get("name") or "") == objetivo and x.get("id")), None)
+            if hit:
+                albs = _deezer_json(requests.get(f"https://api.deezer.com/artist/{hit['id']}/albums",
+                                                 params={"limit": 6}, headers=hdrs, timeout=10))
+                conteo = {}
+                for alb in (albs.get("data") or []):
+                    g = DEEZER_GENEROS.get(alb.get("genre_id"))
+                    if g:
+                        conteo[g] = conteo.get(g, 0) + (1 if g == "latino" else 2)
+                if conteo:
+                    mejor = max(conteo.items(), key=lambda p: p[1])[0]
+                    if genero == SIN_GENERO or mejor != "latino":
+                        genero = mejor
+            deezer_ok = True
+            time.sleep(0.12)
+        except Exception:
+            pass
+    # Si no encontramos genero especifico y alguna fuente necesaria fallo/limito, no cachear 'otros'.
+    if genero == SIN_GENERO and not (itunes_ok and deezer_ok):
+        return json.loads(fila[0]).get("genero", SIN_GENERO) if fila else Fallo()
+    if not (itunes_ok or deezer_ok):
+        return json.loads(fila[0]).get("genero", SIN_GENERO) if fila else Fallo()
+    con.execute("INSERT OR REPLACE INTO cache_lastfm VALUES('cat.genre',?,?,?)",
+                (clave, json.dumps({"genero": genero}, ensure_ascii=False), int(time.time())))
+    con.commit()
+    return genero
+
+
 def genero_de(con, clave_api, artista):
-    """Genero de un artista segun Last.fm, cacheado en tabla propia."""
+    """Genero de un artista (Last.fm si responde; si no, iTunes ES / Deezer), cacheado en tabla propia."""
     fila = con.execute("SELECT genero FROM generos WHERE artista=?", (artista,)).fetchone()
     if fila:
         return fila[0]
-    if not clave_api:
-        return SIN_GENERO          # sin clave: no cachear como "otros" permanente
-    # el nombre va tal cual, con acentos: "Beele" sin tilde cae en otro artista
-    datos = lastfm(con, clave_api, "artist.gettoptags", artist=artista)
-    if isinstance(datos, Fallo):
-        return SIN_GENERO      # sin cachear: se reintenta cuando Last.fm responda
-    tags = (datos.get("toptags") or {}).get("tag") or []
-    genero = genero_de_tags([t.get("name") for t in tags])
+    ok_fuente = False
+    genero = SIN_GENERO
+    if clave_api:
+        # el nombre va tal cual, con acentos: "Beele" sin tilde cae en otro artista
+        datos = lastfm(con, clave_api, "artist.gettoptags", artist=artista)
+        if not isinstance(datos, Fallo):
+            ok_fuente = True
+            tags = (datos.get("toptags") or {}).get("tag") or []
+            genero = genero_de_tags([t.get("name") for t in tags])
+    if genero in (SIN_GENERO, "latino"):
+        alt = genero_catalogo(con, artista)
+        if not isinstance(alt, Fallo):
+            ok_fuente = True
+            if genero == SIN_GENERO or (alt not in (SIN_GENERO, "latino")):
+                genero = alt
+    if not ok_fuente:
+        return SIN_GENERO      # sin red: no cachear como "otros" permanente
     con.execute("INSERT OR REPLACE INTO generos VALUES(?,?,?)",
                 (artista, genero, int(time.time())))
     con.commit()
@@ -154,7 +256,7 @@ def api_key():
 
 
 def abrir():
-    con = sqlite3.connect(DB)
+    con = porusuario.abrir_escuchas(DB)
     con.executescript("""
         CREATE TABLE IF NOT EXISTS cache_lastfm(
             metodo TEXT, clave TEXT, payload TEXT, ts INTEGER,
@@ -187,11 +289,26 @@ def abrir():
 
 # --- de donde salen las semillas -------------------------------------------------
 
+def gustos_usuario(usuario=porusuario.ADMIN):
+    """Mapa {videoId: {gusto, titulo, artista, ...}} guardado por la web/APK para ese usuario."""
+    u = porusuario.canon(usuario)
+    if not re.fullmatch(r"[a-z0-9_@+-]{1,64}", u):
+        return {}
+    ruta = DB.parent / ("gustos.json" if u == porusuario.ADMIN else f"gustos-{u}.json")
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def semillas(con, usuario=porusuario.ADMIN):
     """{nombre: peso} del usuario: sus escuchas, sus favoritos y lo mas reproducido en
-    Navidrome. Solo admin completa con la biblioteca si hay poco."""
+    Navidrome. Solo admin completa con la biblioteca si hay poco. Los dislikes y los
+    artistas descartados en Descubrir restan peso."""
     ahora = int(time.time())
     pesos = {}
+    u_canon = porusuario.canon(usuario)
     sql, params = porusuario.filtro_escuchas(con, usuario)
     for ts, artistas in con.execute(f"SELECT ts, artistas FROM escuchas WHERE {sql}", params):
         for nombre in artistas.split("•"):
@@ -210,12 +327,12 @@ def semillas(con, usuario=porusuario.ADMIN):
                 nombre = limpiar(nombre)
                 if nombre:
                     pesos[nombre] = pesos.get(nombre, 0) + peso
-            if porusuario.canon(usuario) != porusuario.ADMIN:
+            if u_canon != porusuario.ADMIN:
                 for nombre, peso in porusuario.afinidad_biblioteca_propia(nav, usuario).items():
                     nombre = limpiar(nombre)
                     if nombre:
                         pesos.setdefault(nombre, peso)
-            if porusuario.canon(usuario) == porusuario.ADMIN and len(pesos) < MAX_SEMILLAS:
+            if u_canon == porusuario.ADMIN and len(pesos) < MAX_SEMILLAS:
                 # la biblioteca tambien es gusto, pero pesa poco: bajado != escuchado
                 # 0.63 ya no guarda album_count en artist: se cuenta por la tabla puente
                 for (nombre,) in nav.execute(
@@ -225,6 +342,38 @@ def semillas(con, usuario=porusuario.ADMIN):
                     pesos.setdefault(nombre, 0.4)
         finally:
             nav.close()
+    por_clave = {normalizar(n): n for n in pesos if normalizar(n)}
+    for g in gustos_usuario(u_canon).values():
+        if not isinstance(g, dict):
+            continue
+        que = g.get("gusto")
+        if que not in ("like", "dislike"):
+            continue
+        for parte in porusuario.partir_artistas(g.get("artista") or ""):
+            nombre = limpiar(parte)
+            clave = normalizar(nombre)
+            if not clave:
+                continue
+            destino = por_clave.get(clave, nombre)
+            if que == "like":
+                por_clave.setdefault(clave, destino)
+                pesos[destino] = pesos.get(destino, 0) + 1.5
+            elif destino in pesos:
+                pesos[destino] -= 3.0
+    try:
+        if "usuario" in porusuario.columnas(con, "descartados"):
+            desc = {c for (c,) in con.execute("SELECT clave FROM descartados WHERE usuario=?", (u_canon,))}
+        else:
+            desc = {c for (c,) in con.execute("SELECT clave FROM descartados")}
+    except sqlite3.Error:
+        desc = set()
+    for nombre in list(pesos):
+        if normalizar(nombre) in desc:
+            pesos[nombre] = round(pesos[nombre] * 0.2, 4)
+            if pesos[nombre] <= 0.5:
+                del pesos[nombre]
+        elif pesos[nombre] <= 0:
+            del pesos[nombre]
     mejores = sorted(pesos.items(), key=lambda p: -p[1])[:MAX_SEMILLAS]
     return dict(mejores)
 
@@ -337,17 +486,35 @@ class Fallo(dict):
     no es un "no hay datos" y no se debe cachear como si lo fuera."""
 
 
+_LASTFM_SIN_PRO = set()   # metodos rechazados con error 33/10/26 en esta ejecucion
+
+
 def lastfm(con, clave_api, metodo, **params):
     clave = json.dumps(params, sort_keys=True, ensure_ascii=False)
     fila = con.execute("SELECT payload, ts FROM cache_lastfm WHERE metodo=? AND clave=?",
                        (metodo, clave)).fetchone()
     if fila and time.time() - fila[1] < CACHE_DIAS * 86400:
         return json.loads(fila[0])
+    if not clave_api or metodo in _LASTFM_SIN_PRO:
+        return Fallo()
     try:
         r = requests.get(API, params={**params, "method": metodo, "api_key": clave_api,
-                                      "format": "json", "autocorrect": 1}, timeout=20)
+                                      "format": "json", "autocorrect": 1},
+                         headers={"User-Agent": "MusiKita/1.0"}, timeout=20)
+        datos = None
+        if r.status_code in (200, 401, 403):
+            try:
+                datos = r.json()
+            except ValueError:
+                datos = None
+        if isinstance(datos, dict) and datos.get("error") in (10, 26, 33):
+            _LASTFM_SIN_PRO.add(metodo)
+            print(f"  aviso: Last.fm {metodo} desactivado en esta pasada: {datos.get('message')}",
+                  file=sys.stderr)
+            return Fallo()
         r.raise_for_status()
-        datos = r.json()
+        if datos is None:
+            datos = r.json()
     except Exception as exc:
         msg = str(exc).replace(clave_api, "***") if clave_api else str(exc)
         print(f"  aviso: {metodo} {params} fallo: {msg}", file=sys.stderr)
@@ -475,19 +642,72 @@ def relacionados_navidrome(nombre):
         return []
 
 
+def relacionados_deezer(con, nombre):
+    """Artistas relacionados segun Deezer (sin clave), cacheados en cache_lastfm."""
+    objetivo = normalizar(nombre)
+    if len(objetivo) < 4:
+        return []
+    clave = json.dumps({"artist": nombre}, ensure_ascii=False)
+    fila = con.execute("SELECT payload, ts FROM cache_lastfm WHERE metodo='dz.related' AND clave=?",
+                       (clave,)).fetchone()
+    if fila:
+        ttl = 86400 if fila[0] == "[]" else CACHE_DIAS * 86400
+        if time.time() - fila[1] < ttl:
+            return json.loads(fila[0])
+    hdrs = {"User-Agent": "MusiKita/1.0"}
+    try:
+        datos = _deezer_json(requests.get("https://api.deezer.com/search/artist",
+                                          params={"q": nombre, "limit": 5}, headers=hdrs, timeout=10))
+        hit = next((x for x in (datos.get("data") or [])
+                    if normalizar(x.get("name") or "") == objetivo and x.get("id")), None)
+        if not hit:
+            lista = []
+        else:
+            rel_d = _deezer_json(requests.get(f"https://api.deezer.com/artist/{hit['id']}/related",
+                                              params={"limit": 25}, headers=hdrs, timeout=10))
+            rel = rel_d.get("data") or []
+            lista = [{"name": x.get("name") or "", "match": round(max(0.2, 1 - 0.04 * i), 2),
+                      "url": x.get("link") or ""}
+                     for i, x in enumerate(rel) if x.get("name")]
+        time.sleep(0.12)
+    except Exception as exc:
+        print(f"  aviso: relacionados Deezer de {nombre}: {str(exc)[:100]}", file=sys.stderr)
+        return json.loads(fila[0]) if fila else []
+    con.execute("INSERT OR REPLACE INTO cache_lastfm VALUES('dz.related',?,?,?)",
+                (clave, json.dumps(lista, ensure_ascii=False), int(time.time())))
+    con.commit()
+    return lista
+
+
 def similares(con, solo=None):
     clave_api = api_key()
-    if not clave_api:
-        print(f"sin clave de Last.fm: pon LASTFM_API_KEY=... en {CLAVES} (chmod 600)",
-              file=sys.stderr)
-        return
     for usuario in usuarios_a_calcular(con, solo):
         similares_de(con, clave_api, en_biblioteca(usuario), usuario)
 
 
+def _artistas_rechazados_gustos(usuario):
+    """Claves normalizadas de artistas con predominio claro de dislikes (>=2 y mas que likes)."""
+    balance = {}
+    dislikes = {}
+    for g in gustos_usuario(usuario).values():
+        if not isinstance(g, dict):
+            continue
+        que = g.get("gusto")
+        if que not in ("like", "dislike"):
+            continue
+        for parte in porusuario.partir_artistas(g.get("artista") or ""):
+            c = normalizar(limpiar(parte))
+            if not c:
+                continue
+            balance[c] = balance.get(c, 0) + (1 if que == "like" else -1)
+            if que == "dislike":
+                dislikes[c] = dislikes.get(c, 0) + 1
+    return {c for c, n in dislikes.items() if n >= 2 and balance.get(c, 0) < 0}
+
+
 def similares_de(con, clave_api, fuera, usuario):
     descartados = {c for (c,) in con.execute(
-        "SELECT clave FROM descartados WHERE usuario=?", (usuario,))}
+        "SELECT clave FROM descartados WHERE usuario=?", (usuario,))} | _artistas_rechazados_gustos(usuario)
     puntos, motivos, urls, nombres = {}, {}, {}, {}
     origenes = semillas(con, usuario)
     print(f"[{usuario}] semillas: {len(origenes)} · biblioteca: {len(fuera)} artistas")

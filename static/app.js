@@ -726,6 +726,9 @@ document.getElementById("btn-q-repeat")?.addEventListener("click", player.cycleR
 document.getElementById("btn-like").addEventListener("click", player.toggleLikeCurrent);
 document.getElementById("btn-dislike").addEventListener("click", player.dislikeCurrent);
 document.getElementById("btn-mute")?.addEventListener("click", player.toggleMute);
+document.getElementById("btn-radio-preview")?.addEventListener("click", () => {
+  void player.startRadioFromPreview();
+});
 document.getElementById("btn-stop-preview").addEventListener("click", player.stopPreview);
 
 const seekBar = document.getElementById("seek-bar");
@@ -1633,6 +1636,7 @@ async function renderDiscover(force = false) {
                 <div class="card-sub truncate">${esc(n.artista)}</div>
                 <div class="card-actions">
                   <button class="btn-sm" data-nov-play="${idx}" title="Adelanto" aria-label="Escuchar adelanto de ${esc(n.album)}">▶</button>
+                  <button class="btn-sm" data-nov-radio="${idx}" title="Iniciar radio" aria-label="Iniciar radio de ${esc(n.album)}">${icon("radio", 15)}</button>
                   ${
                     n.ya
                       ? `<span class="badge">En biblio</span>`
@@ -1664,6 +1668,7 @@ async function renderDiscover(force = false) {
                 </div>
                 <div class="track-actions">
                   <button class="btn-sm" data-sim-play="${idx}" title="Adelanto" aria-label="Escuchar adelanto de ${esc(s.nombre)}">▶</button>
+                  <button class="btn-sm" data-sim-radio="${idx}" title="Iniciar radio" aria-label="Iniciar radio de ${esc(s.nombre)}">${icon("radio", 15)}</button>
                   <button class="btn-sm" data-sim-search="${esc(s.nombre)}">Buscar</button>
                   <button class="btn-icon" data-sim-drop="${idx}" title="Descartar" aria-label="Descartar ${esc(s.nombre)}">✕</button>
                 </div>
@@ -1689,6 +1694,23 @@ async function renderDiscover(force = false) {
           player.playPreview(p.id, p.titulo || n.album, p.artista || n.artista);
         } catch (e) {
           toast(e.message || "Sin adelanto");
+        }
+      });
+    });
+
+    body.querySelectorAll("[data-nov-radio]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const n = disc.novedades[Number(btn.dataset.novRadio)];
+        btn.disabled = true;
+        try {
+          const p = await ytm.pista({ album: n.id });
+          await player.startRadioFromPreview({
+            videoId: p.id, title: p.titulo || n.album, artist: p.artista || n.artista, cover: n.portada,
+          });
+        } catch (e) {
+          toast(e.message || "No se pudo iniciar la radio");
+        } finally {
+          btn.disabled = false;
         }
       });
     });
@@ -1724,6 +1746,23 @@ async function renderDiscover(force = false) {
           player.playPreview(p.id, p.titulo, p.artista || s.nombre);
         } catch (e) {
           toast(e.message || "Sin adelanto");
+        }
+      });
+    });
+
+    body.querySelectorAll("[data-sim-radio]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const s = disc.similares[Number(btn.dataset.simRadio)];
+        btn.disabled = true;
+        try {
+          const p = await ytm.pista({ artista: s.nombre });
+          await player.startRadioFromPreview({
+            videoId: p.id, title: p.titulo, artist: p.artista || s.nombre, cover: s.foto,
+          });
+        } catch (e) {
+          toast(e.message || "No se pudo iniciar la radio");
+        } finally {
+          btn.disabled = false;
         }
       });
     });

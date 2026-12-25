@@ -70,9 +70,9 @@ def genero_cache(con, a):
 
 
 def genero_nombre(con, clave, a):
-    """Genero de un artista cualquiera (relacionado/similar): cache o Last.fm."""
+    """Genero de un artista cualquiera (relacionado/similar): cache o catalogo/Last.fm."""
     g = genero_cache(con, a)
-    if g is None and clave:
+    if g is None:
         g = rec.genero_de(con, clave, a)
     return g if g and g != rec.SIN_GENERO else None
 
@@ -171,6 +171,11 @@ def main():
                 if g:
                     votos[g] += 1; fuentes[g].append("fm:" + s.get("name"))
         if not votos or votos.most_common(1)[0][1] < 3:
+            for s in rec.relacionados_deezer(con, a)[:8]:
+                g = genero_nombre(con, clave, s.get("name"))
+                if g:
+                    votos[g] += 1; fuentes[g].append("dz:" + s.get("name"))
+        if not votos or votos.most_common(1)[0][1] < 3:
             # radio de un tema suyo: solo artistas ya conocidos (cache), sin pedir mas a Last.fm
             for t in por_artista[a][:2]:
                 for r in yt_radio(a, t):
@@ -193,21 +198,57 @@ def main():
         escribir_tags(con)
 
 
+def _rutas_media(nav):
+    """Devuelve [(Path_fichero, ruta_relativa, artista)] respetando library.path multi-biblioteca."""
+    cols_mf = {r[1] for r in nav.execute("PRAGMA table_info(media_file)")}
+    tiene_lib = nav.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library'"
+    ).fetchone() is not None
+    if tiene_lib and "library_id" in cols_mf:
+        filas = nav.execute(
+            "SELECT m.library_id, l.path, m.path, m.artist"
+            " FROM media_file m LEFT JOIN library l ON l.id = m.library_id"
+            " WHERE m.missing=0"
+        ).fetchall()
+    else:
+        filas = [(1, str(MUSICA), r, a) for r, a in nav.execute(
+            "SELECT path, artist FROM media_file WHERE missing=0"
+        ).fetchall()]
+    salida = []
+    for lib_id, base, ruta, artista in filas:
+        p = Path(ruta)
+        if p.is_absolute():
+            f = p
+        elif base:
+            f = Path(base) / p
+        elif lib_id in (None, 1):
+            f = MUSICA / p
+        else:
+            continue
+        salida.append((f, ruta, artista))
+    return salida
+
+
 def escribir_tags(con):
     """GENRE en los ficheros que no tienen; Navidrome lo recoge en su escaneo horario."""
     import mutagen
     from mutagen.id3 import TCON
     generos = dict(con.execute("SELECT artista, genero FROM generos"))
     nav = sqlite3.connect(rec.NAVIDROME, uri=True)
-    filas = nav.execute("SELECT path, artist FROM media_file WHERE missing=0").fetchall()
-    nav.close()
+    try:
+        filas = _rutas_media(nav)
+    finally:
+        nav.close()
     hechos = 0
+    ausentes = 0
     with LOG_TAGS.open("a") as log:
-        for ruta, artista in filas:
+        for f, ruta, artista in filas:
             g = generos.get(principal(artista))
-            if not g or g == rec.SIN_GENERO:
+            if not g or g == rec.SIN_GENERO or g not in ETIQUETA:
                 continue
-            f = MUSICA / ruta
+            if not f.is_file():
+                ausentes += 1
+                continue
             try:
                 m = mutagen.File(f)
                 if m is None:
@@ -231,15 +272,16 @@ def escribir_tags(con):
                         continue
                     m.tags["genre"] = [ETIQUETA[g]]
                 m.save()
-                log.write(f"{ruta}\t{ETIQUETA[g]}\n")
+                log.write(f"{f}\t{ETIQUETA[g]}\n")
                 hechos += 1
                 try:
                     os.utime(f.parent, None)
                 except OSError:
                     pass
             except Exception as exc:
-                print(f"  aviso tag {ruta}: {exc}", file=sys.stderr)
-    print(f"tags GENRE escritos: {hechos} (lista en {LOG_TAGS})")
+                print(f"  aviso tag {f}: {exc}", file=sys.stderr)
+    extra = f" ({ausentes} ficheros no encontrados)" if ausentes else ""
+    print(f"tags GENRE escritos: {hechos} (lista en {LOG_TAGS}){extra}")
 
 
 if __name__ == "__main__":

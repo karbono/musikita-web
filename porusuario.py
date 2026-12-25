@@ -37,6 +37,30 @@ def columnas(con, tabla):
     return [f[1] for f in con.execute(f"PRAGMA table_info({tabla})")]
 
 
+def abrir_escuchas(ruta, solo_lectura=False, timeout=15):
+    """Abre escuchas.db con busy_timeout y, al escribir, en modo WAL para evitar bloqueos."""
+    from pathlib import Path
+    ms = max(1000, int(timeout * 1000))
+    if solo_lectura:
+        con = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True, timeout=timeout)
+        try:
+            con.execute(f"PRAGMA busy_timeout={ms}")
+        except sqlite3.Error:
+            pass
+        return con
+    texto = str(ruta)
+    if texto != ":memory:" and not texto.startswith("file:"):
+        Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(ruta, timeout=timeout, uri=texto.startswith("file:"))
+    try:
+        con.execute(f"PRAGMA busy_timeout={ms}")
+        if texto != ":memory:":
+            con.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.Error:
+        pass
+    return con
+
+
 def _existe(con, tabla):
     return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tabla,)).fetchone() is not None
 

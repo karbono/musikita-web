@@ -80,7 +80,7 @@ def api():
     # se reutiliza media hora en vez de montarlo en cada peticion
     with _api_lock:
         if _api["yt"] is None or time.time() - _api["t"] > 1800:
-            _api["yt"] = cuentayt.abrir(AUTH) if AUTH.exists() else YTMusic()
+            _api["yt"] = cuentayt.abrir(AUTH) if AUTH.exists() else cuentayt.ampliar_pool(YTMusic())
             _api["t"] = time.time()
         return _api["yt"]
 
@@ -698,7 +698,7 @@ def bajar():
 
 def escuchas_db():
     """Solo lectura: el que escribe es ytm-recomendar desde su timer."""
-    return sqlite3.connect(f"file:{ESCUCHAS}?mode=ro", uri=True)
+    return porusuario.abrir_escuchas(ESCUCHAS, solo_lectura=True)
 
 
 _AUTH_KEYS = ("u", "t", "s", "p", "apiKey")
@@ -1093,7 +1093,7 @@ def temas_de_lista(lista):
     if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", lista):
         return jsonify({"error": "id no valido"}), 400
     try:
-        pl = YTMusic().get_playlist(lista, limit=200)
+        pl = cuentayt.ampliar_pool(YTMusic()).get_playlist(lista, limit=200)
     except Exception as exc:
         print(f"lista {lista}: {exc}", flush=True)
         return jsonify({"error": "no se pudo leer la lista"}), 502
@@ -1218,8 +1218,11 @@ def cliente_youtube(user):
     with _api_lock:
         guardado = _yt_usuarios.get(user)
         if not guardado or time.time() - guardado[1] > 1800:
-            _yt_usuarios[user] = (cuentayt.abrir(ruta) if cuentayt.es_oauth(ruta) else YTMusic(str(ruta)),
-                                    time.time())
+            _yt_usuarios[user] = (
+                cuentayt.abrir(ruta) if cuentayt.es_oauth(ruta)
+                else cuentayt.ampliar_pool(YTMusic(str(ruta))),
+                time.time(),
+            )
         return _yt_usuarios[user][0]
 
 
@@ -2085,13 +2088,12 @@ def descartar():
     clave = (datos.get("clave") or "").strip()
     if not re.fullmatch(r"[a-z0-9]{1,120}", clave):
         return jsonify({"error": "clave no valida"}), 400
-    con = sqlite3.connect(ESCUCHAS)
-    porusuario.asegurar_esquema(con)   # migra a "por usuario" si aun no se hizo
-    con.execute("INSERT OR REPLACE INTO descartados(usuario,clave,nombre,ts) VALUES(?,?,?,?)",
-                (user, clave, (datos.get("nombre") or "")[:120], int(time.time())))
-    con.execute("DELETE FROM recomendaciones WHERE clave=? AND usuario=?", (clave, user))
-    con.commit()
-    con.close()
+    with closing(porusuario.abrir_escuchas(ESCUCHAS)) as con:
+        porusuario.asegurar_esquema(con)   # migra a "por usuario" si aun no se hizo
+        con.execute("INSERT OR REPLACE INTO descartados(usuario,clave,nombre,ts) VALUES(?,?,?,?)",
+                    (user, clave, (datos.get("nombre") or "")[:120], int(time.time())))
+        con.execute("DELETE FROM recomendaciones WHERE clave=? AND usuario=?", (clave, user))
+        con.commit()
     return jsonify({"ok": True})
 
 
@@ -2604,7 +2606,7 @@ def vista_vinculo():
             titulo, filas = deezer_playlist(pid)
             url = "https://www.deezer.com/playlist/" + pid
         elif tipo == "lista":
-            lista = YTMusic().get_playlist(pid, limit=500)
+            lista = cuentayt.ampliar_pool(YTMusic()).get_playlist(pid, limit=500)
             titulo = lista.get("title")
             filas = [{"titulo": t.get("title"), "artista": nombres(t)}
                      for t in (lista.get("tracks") or []) if t.get("videoId") and t.get("isAvailable", True)]
@@ -3151,8 +3153,7 @@ def _registrar_scrobble(song_id, user, auth_params):
     ts = int(time.time())
     with _scrobble_lock:
         try:
-            ESCUCHAS.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(ESCUCHAS, timeout=5)) as con:
+            with closing(porusuario.abrir_escuchas(ESCUCHAS)) as con:
                 con.executescript("""
                     CREATE TABLE IF NOT EXISTS escuchas(
                         ts       INTEGER NOT NULL,

@@ -937,24 +937,183 @@ export function seekRelative(deltaSec) {
 // Adelantos (no ensucian cola ni scrobbles)
 export function playPreview(videoId, title, artist) {
   if (!videoId) return;
-  if (!audio.paused) {
+  if (audio && !audio.paused) {
     audio.pause();
     state.playing = false;
   }
-  previewAudio.src = ytm.oirUrl(videoId);
-  previewAudio.volume = state.muted ? 0 : (state.settings.volume ?? 1);
-  previewAudio.muted = state.muted;
-  previewAudio.play().catch(() => onToast("No pude reproducir adelanto"));
+  if (previewAudio) {
+    previewAudio.src = ytm.oirUrl(videoId);
+    previewAudio.volume = state.muted ? 0 : (state.settings.volume ?? 1);
+    previewAudio.muted = state.muted;
+    previewAudio.play().catch(() => onToast("No pude reproducir adelanto"));
+  }
   state.preview = { videoId, title, artist };
   notify();
 }
 
 export function stopPreview() {
   if (!state.preview) return;
-  previewAudio.pause();
-  previewAudio.removeAttribute("src");
+  previewAudio?.pause();
+  previewAudio?.removeAttribute("src");
   state.preview = null;
   notify();
+}
+
+export async function startRadioFromPreview(seed = state.preview) {
+  const videoId = seed?.videoId || seed?.id || "";
+  const title = seed?.title || seed?.titulo || "";
+  const artist = seed?.artist || seed?.artista || "";
+  const cover = seed?.cover || seed?.portada || "";
+  if (!videoId && !title && !artist) return;
+  if (remote) return onToast("Desconecta el modo mando para iniciar una radio nueva");
+
+  const runId = ++radioRunId;
+  if (title) {
+    const local = await findSongInNavidrome(artist, title).catch(() => null);
+    if (runId !== radioRunId) return;
+    if (local) {
+      stopPreview();
+      startRadioFromSong(local);
+      return;
+    }
+  }
+
+  if (videoId && (!state.preview || state.preview.videoId !== videoId)) {
+    playPreview(videoId, title, artist);
+  }
+  const prev = { mode: state.mode, seed: state.radioSeed, status: state.radioStatus };
+  state.radioBusy = true;
+  state.radioStatus = `Preparando radio de ${artist || title}…`;
+  onToast(`Preparando radio de ${artist || title}…`);
+  notify();
+
+  const activateFirst = (song, seenSet, seenIds) => {
+    archive();
+    resetRadioTracking();
+    state.radioBusy = true;
+    state.mode = "radio";
+    state.queue = [song];
+    state.radioCount = 1;
+    state.radioSeen = seenSet;
+    state.radioSeen.add(trackKey(song.artist, song.title));
+    state.radioSeenIds = seenIds;
+    state.radioUsedSeeds = new Set([seedIdent(song)]);
+    state.radioLastSeedKey = seedIdent(song);
+    state.radioSeed = { id: song.id, title: song.title, artist: song.artist };
+    state.radioSaved = false;
+    state.mixupFamily = "";
+    playIndex(0);
+  };
+
+  try {
+    const params = { n: RADIO_INITIAL_SIZE };
+    if (videoId) params.video = videoId;
+    if (artist) {
+      params.artista = artist;
+      params.semilla_artista = artist;
+    }
+    if (title) params.titulo = title;
+    const res = await ytm.mezcla(params);
+    if (runId !== radioRunId) return;
+
+    const raw = (res.temas || []).filter((t) => t.id && t.titulo);
+    if (!raw.length && videoId && title) {
+      raw.push({ id: videoId, titulo: title, artista: artist, portada: cover, ya: false });
+    }
+    const seenSet = new Set();
+    const seenIds = [];
+    const yaList = [];
+    const faltaList = [];
+    for (const t of raw) {
+      const key = trackKey(t.artista, t.titulo);
+      if ((t.id && seenIds.includes(t.id)) || seenSet.has(key)) continue;
+      seenSet.add(key);
+      if (t.id) seenIds.push(t.id);
+      if (t.ya) yaList.push(t);
+      else faltaList.push(t);
+    }
+
+    let started = false;
+    for (let i = 0; i < yaList.length && runId === radioRunId; i += 5) {
+      const found = await Promise.all(
+        yaList.slice(i, i + 5).map((t) => findSongInNavidrome(t.artista, t.titulo).catch(() => null))
+      );
+      if (runId !== radioRunId) return;
+      for (const s of found) {
+        if (!s) continue;
+        if (!started) {
+          activateFirst(s, seenSet, seenIds);
+          started = true;
+        } else if (radioRoom() && !state.queue.some((q) => q.id === s.id)) {
+          addToRadio(s);
+        }
+      }
+    }
+
+    if (runId !== radioRunId) return;
+
+    if (!started && faltaList.length) {
+      const first = faltaList.shift();
+      state.radioStatus = `Bajando primer tema: ${first.titulo}`;
+      notify();
+      await ytm.bajar({
+        tipo: "tema", id: first.id, titulo: first.titulo,
+        artista: first.artista, portada: first.portada || cover, silencio: true,
+      });
+      for (let tries = 0; tries < 45 && runId === radioRunId; tries++) {
+        await sleep(1500);
+        const cola = await ytm.cola().catch(() => []);
+        const job = cola.find((j) => j.id === first.id);
+        if (!job || job.estado === "error") break;
+        if (job.estado === "listo") {
+          if ((job.hechos || 0) > 0) {
+            for (let sTry = 0; sTry < 5 && runId === radioRunId; sTry++) {
+              const s = await findSongInNavidrome(first.artista, first.titulo).catch(() => null);
+              if (s) {
+                activateFirst(s, seenSet, seenIds);
+                started = true;
+                break;
+              }
+              await sleep(2000);
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    if (runId !== radioRunId) return;
+    if (!started) {
+      state.mode = prev.mode;
+      state.radioSeed = prev.seed;
+      state.radioStatus = prev.status;
+      onToast("No se pudo iniciar la radio desde este adelanto");
+      notify();
+      return;
+    }
+
+    state.radioPending = faltaList;
+    saveQueueState({ passive: true });
+    if (faltaList.length) void pumpRadioDownloads(runId);
+    else state.radioStatus = radioLabel();
+    notify();
+  } catch (e) {
+    if (runId !== radioRunId) return;
+    state.mode = prev.mode;
+    state.radioSeed = prev.seed;
+    state.radioStatus = prev.status;
+    onToast(e.message || "No se pudo iniciar la radio");
+    notify();
+  } finally {
+    if (runId === radioRunId) {
+      state.radioBusy = false;
+      const remaining = state.queue.length - 1 - state.index;
+      if (state.mode === "radio" && !state.radioPending.length && state.queue.length >= 2 && remaining <= RADIO_REFILL_AHEAD) {
+        void maybeRefill();
+      }
+      if (waiting) notify();
+    }
+  }
 }
 
 // Likes / Dislikes sincronizados

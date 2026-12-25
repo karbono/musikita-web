@@ -32,6 +32,27 @@ class _Sesion(requests.Session):
         return super().request(*a, **k)
 
 
+def sesion_yt(pool=32):
+    """Sesion HTTP con pool amplio para no descartar conexiones TLS hacia music.youtube.com."""
+    from requests.adapters import HTTPAdapter
+    s = _Sesion()
+    ad = HTTPAdapter(pool_connections=16, pool_maxsize=pool)
+    s.mount("https://", ad)
+    s.mount("http://", ad)
+    return s
+
+
+def ampliar_pool(yt, pool=32):
+    """Amplia el pool de conexiones HTTPS del cliente YTMusic real sin alterar su firma de llamada."""
+    from requests.adapters import HTTPAdapter
+    ses = getattr(yt, "_session", None)
+    if isinstance(ses, requests.Session):
+        ad = HTTPAdapter(pool_connections=16, pool_maxsize=pool)
+        ses.mount("https://", ad)
+        ses.mount("http://", ad)
+    return yt
+
+
 def credenciales_google():
     """(client_id, client_secret) del entorno o de google-oauth.env, o None si falta o esta vacio."""
     cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip().strip("\"'")
@@ -69,7 +90,7 @@ def abrir(ruta):
         if not credenciales_google():
             raise RuntimeError(f"falta {GOOGLE_ENV} o GOOGLE_CLIENT_ID/SECRET para usar la sesion OAuth")
         return YTDataAPI(ruta)
-    return YTMusic(str(ruta))
+    return ampliar_pool(YTMusic(str(ruta)))
 
 
 def ruta_cuenta(usuario):
@@ -111,7 +132,7 @@ class YTDataAPI:
 
     def __init__(self, ruta, sesion=None):
         self.ruta = Path(ruta)
-        self.http = sesion or _Sesion()
+        self.http = sesion or sesion_yt()
         self._anon = None
         self._token = None   # access_token cacheado: (valor, caduca)
 
@@ -120,7 +141,7 @@ class YTDataAPI:
             raise AttributeError(nombre)
         if self._anon is None:
             from ytmusicapi import YTMusic
-            self._anon = YTMusic()
+            self._anon = ampliar_pool(YTMusic())
         return getattr(self._anon, nombre)
 
     def _access_token(self, forzar=False):
@@ -292,7 +313,7 @@ def abrir_import(cuenta="admin"):
         return YTDataAPI(ruta_oauth(cuenta))
     from ytmusicapi import YTMusic
     ruta = ruta_cookies(cuenta)
-    return YTMusic(str(ruta)) if ruta else YTMusic()
+    return ampliar_pool(YTMusic(str(ruta)) if ruta else YTMusic())
 
 
 def guardar_navidrome(usuario, url, user, salt, token):
