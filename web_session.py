@@ -288,6 +288,11 @@ def register(app, static, ping):
 
     @app.after_request
     def policy(res):
+        # Detrás del proxy HTTPS Flask se cree en http: una redirección absoluta (p. ej. /rest//ping) mandaría
+        # la petición, con su usuario y su token, en claro. Relativa conserva el esquema del cliente.
+        propio = request.host_url
+        if res.location and res.location.startswith(propio):
+            res.location = "/" + res.location[len(propio):].lstrip("/")
         if request.path == "/sesion" or request.path.startswith(("/api/web/", "/fiesta/")) or "mk" in request.args:
             res.headers["Cache-Control"] = "private, no-store"
             if request.path == "/rest/getCoverArt.view" and res.status_code == 200 and res.mimetype.startswith("image/"):

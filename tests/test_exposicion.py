@@ -108,3 +108,11 @@ def test_navidrome_recibe_la_ip_real(monkeypatch, navidrome, conexion, ip):
     web.app.test_client().get(f"/rest/ping.view?{BIEN}", headers=PROXY, environ_base={"REMOTE_ADDR": conexion})
     assert pings == [{"X-Real-IP": ip}]
     assert navidrome.call_args.kwargs["headers"]["X-Real-IP"] == ip
+
+
+def test_las_redirecciones_no_bajan_a_http(navidrome):
+    """La petición lleva el token en la URL: nunca puede acabar en http://."""
+    c = web.app.test_client()
+    r = c.get("/rest//ping.view?u=ana&t=ok&s=1", headers={**PROXY, "X-Forwarded-Proto": "https"}, base_url="http://musica.example")
+    assert r.status_code == 308
+    assert r.headers["Location"] == "/rest/ping.view?u=ana&t=ok&s=1"
