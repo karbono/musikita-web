@@ -549,18 +549,20 @@ export function initVideoclip({ toast = () => {} } = {}) {
   if (VELOCIDADES.includes(velocidadGuardada)) ponerVelocidad(velocidadGuardada);
   function pintarOpciones() {
     if (!opciones) return;
-    const boton = (dato, valor, texto, activo) =>
-      `<button type="button" class="chip${activo ? " active" : ""}" data-${dato}="${valor}" aria-pressed="${activo}">${texto}</button>`;
-    const grupo = (titulo, botones) =>
-      `<section><h3>${titulo}</h3><div class="np-pick" role="group" aria-label="${titulo}">${botones}</div></section>`;
+    const boton = (dato, valor, texto, activo, nombre) =>
+      `<button type="button" data-${dato}="${valor}"${activo === null ? "" : ` aria-pressed="${activo}"`}${nombre ? ` aria-label="${nombre}"` : ""}>${texto}</button>`;
+    const grupo = (titulo, contenido, clase = "np-seg", nota = "") =>
+      `<section><h3>${titulo}</h3><div class="${clase}" role="group" aria-label="${titulo}">${contenido}</div>${nota}</section>`;
     const s = ajuste();
+    const segundos = `${s > 0 ? "+" : ""}${s.toFixed(1).replace(".", ",")} s`;
     opciones.innerHTML =
-      grupo("Velocidad", VELOCIDADES.map((v) => boton("velocidad", v, `${v}×`, audio.defaultPlaybackRate === v)).join("")) +
+      grupo("Velocidad", VELOCIDADES.map((v) => boton("velocidad", v, `${String(v).replace(".", ",")}×`, audio.defaultPlaybackRate === v)).join("")) +
       grupo("Calidad del vídeo", ["auto", ...CALIDADES].map((c) => boton("calidad", c, c === "auto" ? "Auto" : `${c}p`, calidad === c)).join("")) +
       (info?.estado === "ok" ? grupo("Sincronía de este vídeo",
-        boton("desfase", -PASO_DESFASE, "Retrasar 0,1 s", false) +
-        `<output>${s > 0 ? "+" : ""}${s.toFixed(1)} s</output>` +
-        boton("desfase", PASO_DESFASE, "Adelantar 0,1 s", false)) : "");
+        boton("desfase", -PASO_DESFASE, "−0,1 s", null, "Retrasar el vídeo 0,1 segundos") +
+        `<output>${segundos}</output>` +
+        boton("desfase", PASO_DESFASE, "+0,1 s", null, "Adelantar el vídeo 0,1 segundos"),
+        "np-seg np-sync", `<p>Si la imagen va por detrás del sonido, pulsa +.</p>`) : "");
   }
   opciones?.addEventListener("toggle", pintarOpciones);
   opciones?.addEventListener("click", (e) => {
