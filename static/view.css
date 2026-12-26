@@ -723,3 +723,14 @@ body:has(#now-playing-view:not(.hidden)) .finish-bar { bottom:auto; top:calc(66p
 }
 @media (prefers-reduced-motion:no-preference) { .finish-bar { animation:finish-in .22s ease-out; } }
 @keyframes finish-in { from { opacity:0; transform:translateY(8px); } }
+
+/* Corazón / no me gusta de artista, en tarjetas, filas y cabecera */
+.artist-cell { display:flex; flex-direction:column; min-width:0; }
+.artist-cell .card { width:100%; flex:1; }
+.rail .artist-cell { flex:0 0 clamp(146px,16cqw,192px); scroll-snap-align:start; }
+.rail .artist-cell .card { flex:1; }
+.artist-taste { display:inline-flex; justify-content:center; gap:4px; }
+.artist-taste .btn-icon { width:44px; height:44px; color:var(--muted); }
+.artist-taste .btn-icon.active { color:var(--accent); background:var(--accent-dim); }
+.artist-taste .btn-icon.active[data-taste=like] svg { fill:currentColor; }
+@media (max-width:700px) { .rail .artist-cell { flex-basis:40%; } }

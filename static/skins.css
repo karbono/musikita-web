@@ -380,6 +380,9 @@ html[data-skin=neon] .np-controls .np-play svg { rotate:-45deg; }
 html[data-skin=neon] .np-controls .btn-icon.active { filter:drop-shadow(0 0 6px var(--accent)); }
 html[data-skin=neon] :is(.player-bar,.p-cover,.track-thumb,.card-cover-wrap:not(.round)) { border-radius:4px; }
 html[data-skin=neon] .card:hover { box-shadow:0 0 0 1px var(--accent),0 0 22px var(--accent-glow); }
+/* En los carriles la tarjeta no trae relleno: sin él, el marco neón pisa la portada */
+html[data-skin=neon] :is(.rail,.catalog:not(.as-list)) .card { padding:9px; }
+html[data-skin=neon] .nav-btn.active::before { display:none; }
 
 /* ---------- Minimal: cartel tipográfico ---------- */
 html[data-skin=minimal] { --mark:#e5432f; }

@@ -2,7 +2,7 @@ import { bindTools, renderLine, paintWords } from "./karaoke.js";
 import { inspectCollection, newTracks } from "./insights.js";
 import { getAuth, setAuth, clearAuth, restoreAuth, takeLegacyAccount, userKey, sub, ytm, coverUrl, conAuth, apiJson } from "./api.js";
 import * as player from "./player.js";
-import { icon, esc, mountRows, scrollToRow, retry, read, write } from "./widgets.js";
+import { icon, esc, mountRows, scrollToRow, retry, read, write, claveArtista, gustosArtistas, gustoArtistaHTML, paintArtistTaste } from "./widgets.js";
 import { refreshStage, closeLook, coverButtons, currentLook, setLook } from "./stage.js";
 import { guidePending, guideSeen, openGuide } from "./guide.js";
 import { finishNotices, initFinish, setFinishNotices } from "./finish.js";
@@ -1525,10 +1525,10 @@ function renderHome() {
     if (signal.aborted || !d.similares?.length) return;
     picks.innerHTML = `<section class="section"><div class="section-head"><h2>Artistas para ti</h2>
       <button class="link-btn">Descubrir ${icon("arrow",14)}</button></div>
-      <div class="rail artists">${d.similares.slice(0,10).map(a=>`<button class="card" data-pick="${esc(a.nombre)}">
+      <div class="rail artists">${d.similares.slice(0,10).map(a=>`<div class="artist-cell" data-taste-drop><button class="card" data-pick="${esc(a.nombre)}">
         <span class="card-cover-wrap round artist-photo"><span class="artist-initials" aria-hidden="true">${esc(String(a.nombre || "").trim().split(/\s+/).slice(0,2).map(p=>p[0] || "").join("").toUpperCase())}</span>${a.foto ? `<img src="${esc(a.foto)}" alt="" loading="lazy">` : ""}</span>
         <span class="card-title truncate">${esc(a.nombre)}</span>
-        <span class="card-sub truncate">${esc(capitalizar(a.motivo || ""))}</span></button>`).join("")}</div></section>`;
+        <span class="card-sub truncate">${esc(capitalizar(a.motivo || ""))}</span></button>${gustoArtistaHTML(a.nombre)}</div>`).join("")}</div></section>`;
     picks.querySelector(".link-btn").onclick = () => navigate("#discover");
     picks.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => ui.search(b.dataset.pick));
     picks.querySelectorAll("[data-pick]").forEach((card) => {
@@ -1553,6 +1553,37 @@ function renderHome() {
     });
   }).catch(()=>{});
 }
+
+function loadArtistTaste() {
+  gustosArtistas.clear();
+  ytm.gustosArtistas().then((datos) => {
+    for (const [clave, g] of Object.entries(datos || {})) gustosArtistas.set(clave, g.gusto);
+    paintArtistTaste();
+  }).catch(() => {});
+}
+
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest?.("[data-taste]");
+  if (!btn) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const name = btn.dataset.artistName;
+  const key = claveArtista(name);
+  const value = gustosArtistas.get(key) === btn.dataset.taste ? "nada" : btn.dataset.taste;
+  try {
+    await ytm.gustoArtista(name, value);
+  } catch {
+    toast("No se pudo guardar. Inténtalo de nuevo.");
+    return;
+  }
+  if (value === "nada") gustosArtistas.delete(key);
+  else gustosArtistas.set(key, value);
+  discoverCache = null;
+  paintArtistTaste();
+  toast(value === "like" ? `Te recomendaremos más como ${name}`
+    : value === "dislike" ? `No volveremos a recomendarte a ${name}` : `${name}: sin valorar`);
+  if (value === "dislike") btn.closest("[data-taste-drop]")?.remove();
+}, true);
 
 // --- Vista: DESCUBRIR ---
 async function renderDiscover(force = false) {
@@ -1660,7 +1691,7 @@ async function renderDiscover(force = false) {
             ${disc.similares
               .map(
                 (s, idx) => `
-              <div class="track-row compact" data-sim-row="${esc(s.clave)}">
+              <div class="track-row compact" data-sim-row="${esc(s.clave)}" data-taste-drop>
                 <img class="track-thumb" src="${esc(s.foto || "/static/icon.svg")}" alt="" loading="lazy">
                 <div class="track-info">
                   <div class="track-title truncate">${esc(s.nombre)} <span class="genre-tag">${esc(nombreGenero(s.genero))}</span></div>
@@ -1670,7 +1701,7 @@ async function renderDiscover(force = false) {
                   <button class="btn-sm" data-sim-play="${idx}" title="Adelanto" aria-label="Escuchar adelanto de ${esc(s.nombre)}">▶</button>
                   <button class="btn-sm" data-sim-radio="${idx}" title="Iniciar radio" aria-label="Iniciar radio de ${esc(s.nombre)}">${icon("radio", 15)}</button>
                   <button class="btn-sm" data-sim-search="${esc(s.nombre)}">Buscar</button>
-                  <button class="btn-icon" data-sim-drop="${idx}" title="Descartar" aria-label="Descartar ${esc(s.nombre)}">✕</button>
+                  ${gustoArtistaHTML(s.nombre)}
                 </div>
               </div>`
               )
@@ -1771,17 +1802,6 @@ async function renderDiscover(force = false) {
       btn.addEventListener("click", () => {
         ytState = { q: btn.dataset.simSearch, data: null, pageAlbums: 0, pageSongs: 0 };
         navigate("#yt");
-      });
-    });
-
-    body.querySelectorAll("[data-sim-drop]").forEach((btn) => {
-      // se resuelve al pintar: tras descartar uno, los índices del array se desplazan
-      const s = disc.similares[Number(btn.dataset.simDrop)];
-      btn.addEventListener("click", async () => {
-        if (!s) return;
-        await ytm.descartar(s.clave, s.nombre).catch(() => {});
-        disc.similares = disc.similares.filter((x) => x.clave !== s.clave);
-        btn.closest("[data-sim-row]")?.remove();
       });
     });
   } catch {
@@ -2252,6 +2272,7 @@ async function renderYTArtist(cid) {
             followState.sub?.desde ? `Siguiendo desde ${esc(followState.sub.desde)}` : ""
           }</div>
           <div class="row gap-sm wrap">
+            ${gustoArtistaHTML(art.nombre)}
             <span class="row gap-xs wrap follow-actions" id="yt-art-follow-controls"></span>
           </div>
         </div>
@@ -2514,6 +2535,7 @@ async function renderArtistDetail(id) {
             ${artistSongs.length ? `<button class="btn-primary" id="art-play-all">▶ Reproducir todo</button>` : ""}
             ${artistSongs.length > 1 ? `<button class="btn-sm" id="art-shuffle">⇄ Aleatorio</button>` : ""}
             ${artistSongs.length ? `<button class="btn-sm accent" id="art-radio">📻 Radio del artista</button>` : ""}
+            ${gustoArtistaHTML(art.name)}
             <span class="row gap-xs wrap follow-actions" id="art-follow-controls"></span>
             <button class="btn-sm" id="art-yt">Buscar en YT</button>
           </div>
@@ -3895,6 +3917,7 @@ async function boot() {
   setupLayout();
   updateUserBadgeUI();
   player.loadGustos();
+  loadArtistTaste();
   initListening(ui);
   initFinish();
   player.restoreQueueState();

@@ -914,7 +914,12 @@ def descubrir():
             mios, afin = set(), {}
         for n in novedades:
             n["tuyo"] = normalizar(n["artista"]) in mios
-        novedades.sort(key=lambda n: (not n["tuyo"], -afin.get(normalizar(n["artista"]), 0.0)))
+        gusta, rechazados = artistas_con(user, "like"), artistas_con(user, "dislike")
+        novedades = [n for n in novedades if not de_artista(n["artista"], rechazados)]
+        similares = [s for s in similares if not de_artista(s["nombre"], rechazados)]
+        similares.sort(key=lambda s: not de_artista(s["nombre"], gusta))
+        novedades.sort(key=lambda n: (not de_artista(n["artista"], gusta), not n["tuyo"],
+                                      -afin.get(normalizar(n["artista"]), 0.0)))
         novedades = novedades[:100]      # el corte va DESPUES de priorizar los artistas del usuario
         sql, params = porusuario.filtro_escuchas(con, user)
         escuchados = con.execute(f"SELECT COUNT(*) FROM escuchas WHERE {sql}", params).fetchone()[0]
@@ -1151,6 +1156,63 @@ def gustos(user=porusuario.ADMIN):
         return json.loads(ruta_gustos(user).read_text())
     except (OSError, ValueError):
         return {}
+
+
+# ---- me gusta / no me gusta de artistas (web y app comparten este fichero) ----
+def ruta_gustos_artistas(user=porusuario.ADMIN):
+    return ruta_gustos(user).with_name(ruta_gustos(user).name.replace("gustos", "gustos-artistas", 1))
+
+
+def gustos_artistas(user=porusuario.ADMIN):
+    """{clave: {nombre, gusto: like|dislike, t}}."""
+    try:
+        datos = json.loads(ruta_gustos_artistas(user).read_text())
+    except (OSError, ValueError):
+        return {}
+    return datos if isinstance(datos, dict) else {}
+
+
+def artistas_con(user, que):
+    return {c for c, g in gustos_artistas(user).items() if g.get("gusto") == que}
+
+
+def de_artista(artistas, claves):
+    """¿Alguno de los artistas del texto ("A • B") esta en `claves`?"""
+    return bool(claves) and (normalizar(artistas) in claves
+                             or any(normalizar(a) in claves for a in porusuario.partir_artistas(artistas or "")))
+
+
+@app.get("/api/gusto-artista")
+def listar_gustos_artistas():
+    user, error = usuario_o_401()
+    if error:
+        return error
+    return jsonify(gustos_artistas(user))
+
+
+@app.post("/api/gusto-artista")
+def gusto_artista():
+    """{artista, gusto: like|dislike|nada}. "dislike" deja de recomendarlo; "like" lo prioriza."""
+    user, error = usuario_o_401()
+    if error:
+        return error
+    datos = request.get_json(force=True, silent=True) or {}
+    nombre = str(datos.get("artista") or "").strip()[:120]
+    que = datos.get("gusto")
+    clave = normalizar(nombre)[:120]
+    if not clave or que not in _VOTOS:
+        return jsonify({"error": "falta artista o gusto no valido"}), 400
+    with _gustos_lock:
+        todos = gustos_artistas(user)
+        if que == "nada":
+            todos.pop(clave, None)
+        else:
+            todos[clave] = {"nombre": nombre, "gusto": que, "t": int(time.time())}
+        ruta = ruta_gustos_artistas(user)
+        tmp = ruta.with_name(ruta.name + ".tmp")
+        tmp.write_text(json.dumps(todos, ensure_ascii=False))
+        tmp.replace(ruta)
+    return jsonify({"ok": True, "gusto": que})
 
 
 @app.post("/api/gusto")
@@ -1467,6 +1529,7 @@ def mezcla():
         generos_norm = {}
     gen_semilla = _genero_artista(semilla_artista or artista, generos_norm)
     semilla_art_norm = normalizar(principal((semilla_artista or artista).split(",")[0]))
+    rechazados = artistas_con(user, "dislike") - {semilla_art_norm}
     max_por_artista = 2 if n <= 15 else 4
     temas = []
     reserva = []
@@ -1488,7 +1551,7 @@ def mezcla():
                 continue
             if vid in excluidos or clave_t in vistos_claves:
                 continue
-            if vid in odiados or esta(odiados_claves, art_t, tit_t):
+            if vid in odiados or esta(odiados_claves, art_t, tit_t) or art_p in rechazados:
                 continue
             if _BASURA_RADIO.search(tit_t):
                 continue
@@ -1585,9 +1648,11 @@ def mixup():
     odiados = {normalizar(g.get("artista")) + "|" + normalizar(g.get("titulo"))
                for g in gustos(user).values() if g.get("gusto") == "dislike" and g.get("titulo")}
     por_familia = {f: [] for f in FAMILIAS}
+    rechazados = artistas_con(user, "dislike")
     for id_, titulo, artista in filas:
         genero = generos.get(principal(artista))
-        if not genero or normalizar(artista) + "|" + normalizar(titulo) in odiados:
+        if (not genero or normalizar(artista) + "|" + normalizar(titulo) in odiados
+                or de_artista(artista, rechazados)):
             continue
         for f, gs in FAMILIAS.items():
             if genero in gs:

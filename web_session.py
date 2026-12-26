@@ -21,7 +21,7 @@ TRUSTED_PROXIES = tuple(config.TRUSTED_PROXIES)
 LIFETIME = 7 * 86400
 PER_USER = 12
 MAX_SESSIONS = 512
-VERSION = "v56"
+VERSION = "v57"
 LOCK = threading.Lock()
 SESSIONS = {}
 ATTEMPTS = deque(maxlen=4096)

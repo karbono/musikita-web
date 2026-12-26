@@ -250,14 +250,14 @@ class TestGenerosMultiBiblioteca(unittest.TestCase):
 
 class TestFrontendRadioDescubrir(unittest.TestCase):
     def test_version_assets_y_botones_radio_descubrir(self):
-        self.assertEqual(web_session.VERSION, "v56")
+        self.assertEqual(web_session.VERSION, "v57")
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         sw = (ROOT / "static" / "sw.js").read_text(encoding="utf-8")
         app_js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
         player_js = (ROOT / "static" / "player.js").read_text(encoding="utf-8")
-        self.assertIn('/static/v56/app.js', html)
+        self.assertIn('/static/v57/app.js', html)
         self.assertIn('id="btn-radio-preview"', html)
-        self.assertIn('musiquita-shell-v56', sw)
+        self.assertIn('musiquita-shell-v57', sw)
         self.assertIn("data-nov-radio", app_js)
         self.assertIn("data-sim-radio", app_js)
         self.assertIn("export async function startRadioFromPreview", player_js)

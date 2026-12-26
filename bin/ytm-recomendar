@@ -302,6 +302,19 @@ def gustos_usuario(usuario=porusuario.ADMIN):
         return {}
 
 
+def gustos_artistas(usuario, que):
+    """Claves de los artistas con ese me gusta / no me gusta (/api/gusto-artista)."""
+    u = porusuario.canon(usuario)
+    if not re.fullmatch(r"[a-z0-9_@+-]{1,64}", u):
+        return set()
+    ruta = DB.parent / ("gustos-artistas.json" if u == porusuario.ADMIN else f"gustos-artistas-{u}.json")
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        return {c for c, g in datos.items() if g.get("gusto") == que}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
 def semillas(con, usuario=porusuario.ADMIN):
     """{nombre: peso} del usuario: sus escuchas, sus favoritos y lo mas reproducido en
     Navidrome. Solo admin completa con la biblioteca si hay poco. Los dislikes y los
@@ -367,7 +380,13 @@ def semillas(con, usuario=porusuario.ADMIN):
             desc = {c for (c,) in con.execute("SELECT clave FROM descartados")}
     except sqlite3.Error:
         desc = set()
+    gusta, rechazados = gustos_artistas(u_canon, "like"), gustos_artistas(u_canon, "dislike")
     for nombre in list(pesos):
+        if normalizar(nombre) in rechazados:
+            del pesos[nombre]
+            continue
+        if normalizar(nombre) in gusta:
+            pesos[nombre] += 5.0
         if normalizar(nombre) in desc:
             pesos[nombre] = round(pesos[nombre] * 0.2, 4)
             if pesos[nombre] <= 0.5:
@@ -707,7 +726,8 @@ def _artistas_rechazados_gustos(usuario):
 
 def similares_de(con, clave_api, fuera, usuario):
     descartados = {c for (c,) in con.execute(
-        "SELECT clave FROM descartados WHERE usuario=?", (usuario,))} | _artistas_rechazados_gustos(usuario)
+        "SELECT clave FROM descartados WHERE usuario=?", (usuario,))} | _artistas_rechazados_gustos(usuario) \
+        | gustos_artistas(usuario, "dislike")
     puntos, motivos, urls, nombres = {}, {}, {}, {}
     origenes = semillas(con, usuario)
     print(f"[{usuario}] semillas: {len(origenes)} · biblioteca: {len(fuera)} artistas")

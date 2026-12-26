@@ -258,6 +258,9 @@ export const ytm = {
   mezcla: (params, signal) => apiJson(`/api/mezcla?${new URLSearchParams(params)}`, { signal }),
   mixup: (n = 40, familia = "") =>
     apiJson(`/api/mixup?n=${n}${familia ? `&familia=${encodeURIComponent(familia)}` : ""}`),
+  gustosArtistas: () => apiJson(conAuth("/api/gusto-artista")),
+  gustoArtista: (artista, gusto) =>
+    apiJson(conAuth("/api/gusto-artista"), { method: "POST", body: JSON.stringify({ artista, gusto }) }),
   gustos: () => apiJson(conAuth("/api/gustos")),
   gusto: (payload) => apiJson(conAuth("/api/gusto"), { method: "POST", body: JSON.stringify(payload) }),
   letra: (params) => apiJson(`/api/letra?${new URLSearchParams(params).toString()}`),

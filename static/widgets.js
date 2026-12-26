@@ -43,6 +43,24 @@ export function esc(s) {
     .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+// Corazón / no me gusta de un artista. El estado vive aquí; app.js atiende los clics.
+export const claveArtista = (s) => String(s ?? "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "");
+export const gustosArtistas = new Map();
+
+export function gustoArtistaHTML(nombre) {
+  const actual = gustosArtistas.get(claveArtista(nombre));
+  return `<span class="artist-taste">${[["like", "Me gusta"], ["dislike", "No me gusta"]].map(([g, texto]) =>
+    `<button type="button" class="btn-icon${actual === g ? " active" : ""}" data-taste="${g}" data-artist-name="${esc(nombre)}" aria-pressed="${actual === g}" title="${texto}" aria-label="${texto}: ${esc(nombre)}">${icon(g, 17)}</button>`).join("")}</span>`;
+}
+
+export function paintArtistTaste(root = document) {
+  root.querySelectorAll("[data-taste]").forEach((b) => {
+    const on = gustosArtistas.get(claveArtista(b.dataset.artistName)) === b.dataset.taste;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+}
+
 export function retry(root, message, action) {
   root.innerHTML = `<div class="empty-state" role="status">${esc(message)} <button class="btn-sm">Reintentar</button></div>`;
   root.querySelector("button").onclick = action;

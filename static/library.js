@@ -1,6 +1,6 @@
 import { apiJson, sub, coverUrl, userKey } from "./api.js";
 import * as player from "./player.js";
-import { esc, icon, options, retry, read, write } from "./widgets.js";
+import { esc, icon, options, retry, read, write, gustoArtistaHTML } from "./widgets.js";
 
 const tabs = [["albums", "Álbumes"], ["songs", "Canciones"], ["artists", "Artistas"], ["playlists", "Listas"], ["starred", "Favoritos"]];
 const rules = [["", "Todas"], ["starred", "Mis favoritas"], ["new", "Añadidas en 30 días"],
@@ -282,10 +282,10 @@ export async function renderLibrary(ui) {
         const artists = saved || await sub.artists();
         if (!fresh()) return;
         remember(artists);
-        body.innerHTML = `<div class="grid">${artists.map(a => `<button class="card" data-open-artist="${esc(a.id)}">
+        body.innerHTML = `<div class="grid">${artists.map(a => `<div class="artist-cell"><button class="card" data-open-artist="${esc(a.id)}">
           <span class="card-cover-wrap round"><img src="${esc(coverUrl(a.coverArt || a.id,300))}" alt="" loading="lazy"></span>
           <span class="card-title truncate" title="${esc(a.name)}">${esc(a.name)}</span><span class="card-sub">${Number(a.albumCount)||0} álbumes</span>
-        </button>`).join("")}</div>`;
+        </button>${gustoArtistaHTML(a.name)}</div>`).join("")}</div>`;
         body.querySelectorAll("[data-open-artist]").forEach(b => b.onclick = () => ui.navigate("#artist/" + encodeURIComponent(b.dataset.openArtist)));
       } else if (state.tab === "playlists") {
         const pls = await sub.playlists();

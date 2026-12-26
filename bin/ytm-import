@@ -1812,7 +1812,8 @@ def revisar_una(api, mapa, ref, completo=False, forzar_todo=False):
             nuevos_antes = len(NUEVOS)
             try:
                 ok = bajar_album(api, mapa, d["id"], prefijo=f"Nuevo de {sub['nombre']}: ", icono="🔔")
-                if ok and len(NUEVOS) > nuevos_antes:
+                # con `completo` se esta bajando lo que ya tenia al seguirle: no es novedad
+                if ok and not completo and len(NUEVOS) > nuevos_antes:
                     rutas = [mapa[v] for v in ULTIMO_ALBUM if v in mapa]
                     apuntar_novedad(sub, d, rutas)
             except Exception as exc:
