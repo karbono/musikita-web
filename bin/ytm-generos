@@ -25,6 +25,7 @@ _REPO_DIR = Path(__file__).resolve().parent.parent
 if str(_REPO_DIR) not in sys.path:
     sys.path.insert(0, str(_REPO_DIR))
 import config  # noqa: E402
+import cuentayt  # noqa: E402
 
 _l = importlib.machinery.SourceFileLoader("rec", str(Path(__file__).resolve().parent / "ytm-recomendar"))
 _s = importlib.util.spec_from_loader("rec", _l)
@@ -77,9 +78,17 @@ def genero_nombre(con, clave, a):
     return g if g and g != rec.SIN_GENERO else None
 
 
+def _yt_cli():
+    from ytmusicapi import YTMusic
+    cli = getattr(_yt_cli, "inst", None)
+    if cli is None:
+        cli = _yt_cli.inst = YTMusic(requests_session=cuentayt.sesion_yt())
+    return cli
+
+
 def yt_relacionados(a):
     try:
-        yt = yt_relacionados.cli = getattr(yt_relacionados, "cli", None) or __import__("ytmusicapi").YTMusic()
+        yt = _yt_cli()
         r = yt.search(a, filter="artists", limit=1)
         if not r or rec.normalizar(r[0].get("artist", "")) != rec.normalizar(a):
             return []
@@ -97,7 +106,7 @@ NOMBRE_TRANQUILA = ("lofi", "lo fi", "lo-fi", "chill", "beats", "frequency", "re
 def yt_radio(a, titulo):
     """Artistas de la radio de YouTube Music que sale de un tema suyo."""
     try:
-        yt = yt_relacionados.cli = getattr(yt_relacionados, "cli", None) or __import__("ytmusicapi").YTMusic()
+        yt = _yt_cli()
         r = yt.search(f"{titulo} {a}", filter="songs", limit=1)
         if not r or not r[0].get("videoId"):
             return []
@@ -140,9 +149,12 @@ def main():
     otros = [a for a in por_artista
              if genero_cache(con, a) in (None, rec.SIN_GENERO)]
     for a in otros:
-        con.execute("DELETE FROM generos WHERE artista=?", (a,))
+        con.execute("DELETE FROM generos WHERE artista=? AND genero=?", (a, rec.SIN_GENERO))
+        con.commit()
         rec.genero_de(con, clave, a)
-    otros = [a for a in otros if genero_cache(con, a) == rec.SIN_GENERO]
+    if con.in_transaction:
+        con.commit()
+    otros = [a for a in otros if genero_cache(con, a) in (None, rec.SIN_GENERO)]
     print(f"sin genero tras Last.fm: {len(otros)}")
 
     # 2) votacion
@@ -194,6 +206,8 @@ def main():
             print(f"  {a}: sin datos")
     print(f"resueltos por votacion: {resueltos} de {len(otros)}")
 
+    if con.in_transaction:
+        con.commit()
     if escribir:
         escribir_tags(con)
 
