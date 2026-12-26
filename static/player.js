@@ -70,7 +70,7 @@ function trackKey(artist, title) {
 const audio = hasDom ? document.getElementById("audio-main") : null;
 const previewAudio = hasDom ? document.getElementById("audio-preview") : null;
 // La velocidad elegida en «Ajustes» vale desde el arranque, sin abrir «Ahora suena».
-const velocidad = hasDom ? Number(localStorage.getItem("musikita_velocidad")) : 0;
+const velocidad = hasDom ? Number(globalThis.localStorage?.getItem("musikita_velocidad")) : 0;
 if (audio && velocidad >= 0.5 && velocidad <= 2) audio.defaultPlaybackRate = audio.playbackRate = velocidad;
 
 const listeners = new Set();
@@ -1083,6 +1083,7 @@ export async function startRadioFromPreview(seed = state.preview) {
     // la semilla, si ya está en la biblioteca, va la primera
     yaList.sort((a, b) => Number(esSemilla(b)) - Number(esSemilla(a)));
     const sonando = () => Boolean(videoId) && state.preview?.videoId === videoId;
+    const sonaba = sonando();   // si termina mientras se prepara, la semilla no se repite
     if (sonando() && title && !yaList.some(esSemilla)) {
       const i = faltaList.findIndex(esSemilla);
       // fuera de la lista pase lo que pase: no se intenta bajar dos veces
@@ -1101,10 +1102,12 @@ export async function startRadioFromPreview(seed = state.preview) {
         yaList.slice(i, i + 5).map((t) => findSongInNavidrome(t.artista, t.titulo).catch(() => null))
       );
       if (runId !== radioRunId) return;
-      for (const s of found) {
+      for (const [j, s] of found.entries()) {
         if (!s) continue;
+        const semilla = esSemilla(yaList[i + j]);
+        if (semilla && sonaba && !sonando()) continue;
         if (!started) {
-          activateFirst(s, seenSet, seenIds, sonando() && trackKey(s.artist, s.title) === trackKey(artist, title) ? posicionAdelanto(videoId) : 0);
+          activateFirst(s, seenSet, seenIds, semilla ? posicionAdelanto(videoId) : 0);
           started = true;
         } else if (radioRoom() && !state.queue.some((q) => q.id === s.id)) {
           addToRadio(s);
