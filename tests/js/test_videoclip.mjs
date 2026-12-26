@@ -170,16 +170,16 @@ test("red móvil, ahorro de datos y vuelta a primer plano", async () => {
 });
 
 test("deriva imperceptible: no toca la velocidad, pero termina la corrección empezada", () => {
-  const a = media({ t: 10 }), v = media({ t: 10.09 });
+  const a = media({ t: 10 }), v = media({ t: 10.05 });
   seguir(a, v, 0);
   assert.equal(v.playbackRate, 1);
   v.currentTime = 10.3;
   seguir(a, v, 0);
   assert.ok(v.playbackRate < 1);
-  v.currentTime = 10.09;
+  v.currentTime = 10.04;
   seguir(a, v, 0);
   assert.ok(v.playbackRate < 1);
-  v.currentTime = 10.03;
+  v.currentTime = 10.01;
   seguir(a, v, 0);
   assert.equal(v.playbackRate, 1);
 });

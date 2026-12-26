@@ -13,7 +13,9 @@
 .np-play { flex:none; }
 .np-stage { padding-inline:4px; }
 #btn-np-look { display:inline-flex; align-items:center; gap:6px; }
-.now-playing :is(.np-media-toggle .chip,#btn-np-look) { min-height:44px; }
+.now-playing :is(.np-media-toggle .chip,#btn-np-look,#btn-np-video-opts) { min-height:44px; }
+#np-video-opts .chip { min-height:44px; min-width:60px; padding:0 14px; }
+#np-video-opts .np-pick { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 
 html .np-mob-tabs .chip { border-radius:0; }
 .now-playing .np-volume .vol-range { display:block; }

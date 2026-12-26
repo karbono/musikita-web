@@ -6,6 +6,12 @@ import { apiJson, conAuth } from "./api.js";
 import * as player from "./player.js";
 
 const PREF = "musikita_np_media";          // "cover" | "video"
+const PREF_CALIDAD = "musikita_video_calidad";   // "auto" | 360 | 480 | 720 | 1080
+const PREF_DESFASES = "musikita_video_desfases";  // { temaId: segundos a mano }
+const PREF_VELOCIDAD = "musikita_velocidad";
+const CALIDADES = [360, 480, 720, 1080];
+const VELOCIDADES = [0.75, 1, 1.25, 1.5];
+const PASO_DESFASE = 0.1;
 const SONDEO_MS = 1000;                     // el servidor calcula en segundo plano
 const SONDEO_MAX = 90;
 const TEXTOS = {
@@ -60,12 +66,12 @@ export function seguir(maestro, esclavo, desfase) {
     esclavo.currentTime = objetivo + adelanto * rate;
     esclavo.playbackRate = rate;
   } else {
-    // proporcional: medio segundo de retraso se recupera en ~5 s (velocidad ±10 % como mucho).
-    // Se empieza a corregir a partir de 0,12 s y se para en 0,04: tocar la velocidad cuatro
+    // proporcional: un retraso de 0,2 s se recupera en ~3 s (velocidad ±10 % como mucho).
+    // Se empieza a corregir a partir de 0,07 s y se para en 0,02: tocar la velocidad cuatro
     // veces por segundo por diferencias que no se ven también da tirones.
     const corrigiendo = Math.abs(esclavo.playbackRate - rate) > 0.001;
-    const nueva = Math.abs(d) > (corrigiendo ? 0.04 : 0.12)
-      ? rate * (1 - Math.round(Math.max(-0.1, Math.min(0.1, d * 0.2)) * 100) / 100) : rate;
+    const nueva = Math.abs(d) > (corrigiendo ? 0.02 : 0.07)
+      ? rate * (1 - Math.round(Math.max(-0.1, Math.min(0.1, d * 0.5)) * 100) / 100) : rate;
     if (Math.abs(esclavo.playbackRate - nueva) > 0.001) esclavo.playbackRate = nueva;
   }
   if (esclavo.paused) esclavo.play().catch(() => {});
@@ -86,7 +92,7 @@ export function encarar(maestro, esclavo, desfase) {
     return esclavo.readyState >= 2;
   }
   const cargado = esclavo.readyState >= 3;
-  if (d < -0.3 || d > SALTO_ADELANTO_MAX + 0.5) {
+  if (d < -0.15 || d > SALTO_ADELANTO_MAX + 0.5) {
     const prev = saltos.get(esclavo);
     const ahora = reloj();
     if (prev && !cargado && ahora - prev.at < SALTO_ESPERA_MS) return false;
@@ -234,6 +240,12 @@ export function initVideoclip({ toast = () => {} } = {}) {
   let altoMax = 1080;          // baja si el equipo pierde fotogramas
   let altoPuesto = 0;
   let fluidez = {};
+  let calidad = Number(localStorage.getItem(PREF_CALIDAD)) || "auto";
+  if (calidad !== "auto" && !CALIDADES.includes(calidad)) calidad = "auto";
+  let desfases = {};
+  try { desfases = JSON.parse(localStorage.getItem(PREF_DESFASES)) || {}; } catch { /* dato roto */ }
+  const ajuste = () => Number(desfases[temaId]) || 0;
+  const desfase = () => (Number(info?.desfase) || 0) + ajuste();
   const esSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox/.test(navigator.userAgent);
   let codecs = codecsPreferidos((t) => video.canPlayType(t), esSafari);
   let codecIdx = 0;
@@ -248,7 +260,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
   const enCompleta = () => document.fullscreenElement === wrap;
   const fluido = {};             // códec -> puede con 1080p
   for (const c of codecs) puedeCon1080(c).then((ok) => { fluido[c] = ok; });
-  const altoActual = () => Math.min(altoMax, limiteRed(navigator.connection), movil ? 720 : altoParaPantalla({
+  const altoActual = () => calidad !== "auto" ? calidad : Math.min(altoMax, limiteRed(navigator.connection), movil ? 720 : altoParaPantalla({
     pantallaCompleta: enCompleta() || (screen.width * devicePixelRatio >= 1920 && !navigator.connection?.saveData),
     anchoVentana: innerWidth,
     anchoPantalla: screen.width, dpr: devicePixelRatio,
@@ -339,7 +351,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
       video.src = urlVer(info.video, codecs[codecIdx], altoPuesto);
     }
     if (!listo) {
-      if (!encarar(audio, video, Number(info.desfase) || 0)) {
+      if (!encarar(audio, video, desfase())) {
         mostrarVideo(false);
         texto(TEXTOS.cargando);
         if (ahora - cargaDesde > CARGA_MAX_MS) trasFallo();
@@ -354,7 +366,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     const hasta = Number(info.hasta) || 0;
     const r = hasta && audio.currentTime >= hasta
       ? (video.paused || video.pause(), "fuera")
-      : seguir(audio, video, Number(info.desfase) || 0);
+      : seguir(audio, video, desfase());
     // Sin datos un rato, se vuelve a la carátula en vez de dejar la imagen congelada o en negro.
     if (r === "ok" && !audio.paused && video.readyState < 3) {
       sinDatosDesde ||= ahora;
@@ -370,7 +382,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
       sinDatosDesde = 0;
     }
     mostrarVideo(r === "ok");
-    if (r === "ok" && !audio.paused && altoPuesto > 480
+    if (r === "ok" && calidad === "auto" && !audio.paused && altoPuesto > 480
         && pierdeFotogramas(fluidez, video.getVideoPlaybackQuality?.(), ahora)) {
       altoMax = altoPuesto > 720 ? 720 : 480;
       recargar();
@@ -525,6 +537,51 @@ export function initVideoclip({ toast = () => {} } = {}) {
   });
   document.getElementById("videoclip-close")?.addEventListener("click", cerrarPropio);
   dlg?.addEventListener("close", cerrarPropio);
+
+  // --- Ajustes: velocidad, calidad del vídeo y sincronía a mano ---
+  const opciones = document.getElementById("np-video-opts");
+  const velocidadGuardada = Number(localStorage.getItem(PREF_VELOCIDAD));
+  function ponerVelocidad(v) {
+    audio.defaultPlaybackRate = v;    // se mantiene al cambiar de tema
+    audio.playbackRate = v;
+    localStorage.setItem(PREF_VELOCIDAD, String(v));
+  }
+  if (VELOCIDADES.includes(velocidadGuardada)) ponerVelocidad(velocidadGuardada);
+  function pintarOpciones() {
+    if (!opciones) return;
+    const boton = (dato, valor, texto, activo) =>
+      `<button type="button" class="chip${activo ? " active" : ""}" data-${dato}="${valor}" aria-pressed="${activo}">${texto}</button>`;
+    const grupo = (titulo, botones) =>
+      `<section><h3>${titulo}</h3><div class="np-pick" role="group" aria-label="${titulo}">${botones}</div></section>`;
+    const s = ajuste();
+    opciones.innerHTML =
+      grupo("Velocidad", VELOCIDADES.map((v) => boton("velocidad", v, `${v}×`, audio.defaultPlaybackRate === v)).join("")) +
+      grupo("Calidad del vídeo", ["auto", ...CALIDADES].map((c) => boton("calidad", c, c === "auto" ? "Auto" : `${c}p`, calidad === c)).join("")) +
+      (info?.estado === "ok" ? grupo("Sincronía de este vídeo",
+        boton("desfase", -PASO_DESFASE, "Retrasar 0,1 s", false) +
+        `<output>${s > 0 ? "+" : ""}${s.toFixed(1)} s</output>` +
+        boton("desfase", PASO_DESFASE, "Adelantar 0,1 s", false)) : "");
+  }
+  opciones?.addEventListener("toggle", pintarOpciones);
+  opciones?.addEventListener("click", (e) => {
+    const d = e.target.closest("button")?.dataset;
+    if (!d) return;
+    if (d.velocidad) ponerVelocidad(Number(d.velocidad));
+    if (d.calidad) {
+      calidad = d.calidad === "auto" ? "auto" : Number(d.calidad);
+      localStorage.setItem(PREF_CALIDAD, String(calidad));
+      altoMax = 1080;
+      fallo = false;
+      recargar();
+    }
+    if (d.desfase && temaId) {
+      const v = Math.round((ajuste() + Number(d.desfase)) * 10) / 10;
+      if (v) desfases[temaId] = v; else delete desfases[temaId];
+      localStorage.setItem(PREF_DESFASES, JSON.stringify(desfases));
+    }
+    pintarOpciones();
+    tick();
+  });
 
   pintarBotones();
   player.refresh();             // toma el tema que ya suena (cola restaurada antes de iniciar)
