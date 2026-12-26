@@ -1022,14 +1022,18 @@ export async function startRadioFromPreview(seed = state.preview) {
   };
 
   // Baja un tema y espera a que aparezca en la biblioteca; null si no se puede.
-  async function bajarPrimero(tema) {
+  async function bajarPrimero(tema, seguir = () => true) {
     state.radioStatus = `Bajando primer tema: ${tema.titulo}`;
     notify();
-    await ytm.bajar({
-      tipo: "tema", id: tema.id, titulo: tema.titulo,
-      artista: tema.artista, portada: tema.portada || cover, silencio: true,
-    });
-    for (let tries = 0; tries < 45 && runId === radioRunId; tries++) {
+    try {
+      await ytm.bajar({
+        tipo: "tema", id: tema.id, titulo: tema.titulo,
+        artista: tema.artista, portada: tema.portada || cover, silencio: true,
+      });
+    } catch {
+      return null;      // sin descarga, la radio tira de lo que ya hay
+    }
+    for (let tries = 0; tries < 45 && runId === radioRunId && seguir(); tries++) {
       await sleep(1500);
       const cola = await ytm.cola().catch(() => []);
       const job = cola.find((j) => j.id === tema.id);
@@ -1076,25 +1080,21 @@ export async function startRadioFromPreview(seed = state.preview) {
 
     let started = false;
     const esSemilla = (t) => (videoId && t.id === videoId) || (title && trackKey(t.artista, t.titulo) === trackKey(artist, title));
-    if (videoId && title && state.preview?.videoId === videoId) {
-      const semilla = faltaList.find(esSemilla) || (yaList.some(esSemilla) ? null
-        : { id: videoId, titulo: title, artista: artist, portada: cover });
-      if (semilla) {
-        const s = await bajarPrimero(semilla);
-        if (runId !== radioRunId) return;
-        if (s) {
-          const i = faltaList.indexOf(semilla);
-          if (i >= 0) faltaList.splice(i, 1);
-          seenSet.add(trackKey(semilla.artista, semilla.titulo));
-          // si el adelanto ya terminó, no se repite: la radio empieza por lo siguiente
-          if (state.preview?.videoId === videoId) {
-            activateFirst(s, seenSet, seenIds, posicionAdelanto(videoId));
-            started = true;
-          }
-        }
+    // la semilla, si ya está en la biblioteca, va la primera
+    yaList.sort((a, b) => Number(esSemilla(b)) - Number(esSemilla(a)));
+    const sonando = () => Boolean(videoId) && state.preview?.videoId === videoId;
+    if (sonando() && title && !yaList.some(esSemilla)) {
+      const i = faltaList.findIndex(esSemilla);
+      // fuera de la lista pase lo que pase: no se intenta bajar dos veces
+      const semilla = i >= 0 ? faltaList.splice(i, 1)[0] : { id: videoId, titulo: title, artista: artist, portada: cover };
+      // si el adelanto termina antes, se deja de esperar y la radio empieza por lo siguiente
+      const s = await bajarPrimero(semilla, sonando);
+      if (runId !== radioRunId) return;
+      if (s && sonando()) {
+        seenSet.add(trackKey(semilla.artista, semilla.titulo));
+        activateFirst(s, seenSet, seenIds, posicionAdelanto(videoId));
+        started = true;
       }
-    } else {
-      yaList.sort((a, b) => Number(esSemilla(b)) - Number(esSemilla(a)));
     }
     for (let i = 0; i < yaList.length && runId === radioRunId; i += 5) {
       const found = await Promise.all(
@@ -1104,7 +1104,7 @@ export async function startRadioFromPreview(seed = state.preview) {
       for (const s of found) {
         if (!s) continue;
         if (!started) {
-          activateFirst(s, seenSet, seenIds);
+          activateFirst(s, seenSet, seenIds, sonando() && trackKey(s.artist, s.title) === trackKey(artist, title) ? posicionAdelanto(videoId) : 0);
           started = true;
         } else if (radioRoom() && !state.queue.some((q) => q.id === s.id)) {
           addToRadio(s);
