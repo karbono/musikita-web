@@ -65,6 +65,12 @@ export function seguir(maestro, esclavo, desfase) {
     saltos.set(esclavo, { at: ahora, adelanto });
     esclavo.currentTime = objetivo + adelanto * rate;
     esclavo.playbackRate = rate;
+    if (esclavo.paused) esclavo.play().catch(() => {});
+  } else if (esclavo.paused) {
+    // Arranca limpio a la velocidad del audio: doblar playbackRate antes del primer fotograma
+    // enfría aún más el decodificador inicial; la deriva se corrige ya en marcha.
+    if (Math.abs(esclavo.playbackRate - rate) > 0.001) esclavo.playbackRate = rate;
+    esclavo.play().catch(() => {});
   } else {
     // proporcional: un retraso de 0,2 s se recupera en ~3 s (velocidad ±10 % como mucho).
     // Se empieza a corregir a partir de 0,07 s y se para en 0,02: tocar la velocidad cuatro
@@ -74,7 +80,6 @@ export function seguir(maestro, esclavo, desfase) {
       ? rate * (1 - Math.round(Math.max(-0.1, Math.min(0.1, d * 0.5)) * 100) / 100) : rate;
     if (Math.abs(esclavo.playbackRate - nueva) > 0.001) esclavo.playbackRate = nueva;
   }
-  if (esclavo.paused) esclavo.play().catch(() => {});
   return "ok";
 }
 
@@ -358,6 +363,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
         return;
       }
       listo = true;
+      olvidarSaltos(video);
       intentos = 0;
       sinDatosDesde = 0;
     }
@@ -481,6 +487,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     trasFallo(video.error?.code === 3);   // MEDIA_ERR_DECODE
   });
   video.addEventListener("canplay", tick);
+  video.addEventListener("playing", tick);
   document.addEventListener("visibilitychange", tick);
   audio.addEventListener("seeking", () => olvidarSaltos(video));
   btnCompleta?.addEventListener("click", () => {

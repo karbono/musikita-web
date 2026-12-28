@@ -209,6 +209,13 @@ test("encarar: solo da paso con datos, en su sitio y cuando llega el audio", () 
   _relojDePrueba(() => performance.now());
 });
 
+test("arranque en pausa con deriva pequeña: no dobla la velocidad antes de empezar", () => {
+  const a = media({ t: 10 }), v = media({ t: 10.14, paused: true, rate: 0.93 });
+  assert.equal(seguir(a, v, 0), "ok");
+  assert.equal(v.paused, false);
+  assert.equal(v.playbackRate, 1);
+});
+
 test("fotogramas perdidos: hacen falta dos medidas malas seguidas", () => {
   const q = (totalVideoFrames, droppedVideoFrames) => ({ totalVideoFrames, droppedVideoFrames });
   const m = {};
