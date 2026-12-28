@@ -303,17 +303,30 @@ def _norm(s):
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
+_NO_OFICIAL_RE = re.compile(
+    r"\b(letra|lyrics?|karaoke|cover|remix|nightcore|slowed|reverb|8d|subtitul\w*"
+    r"|audio|visuali[sz]er|full album|sped up|instrumental|reaction|tutorial)\b"
+)
+
+
 def candidatos(yt, artista, titulo, limite=2):
-    """Vídeos oficiales (OMV) cuyo título contiene el del tema y que son del artista."""
+    """Vídeos oficiales (OMV) cuyo título contiene el del tema y que son del artista.
+    Si no hay bastantes OMV, admite subidas UGC (p. ej. Gallery Sessions, Tiny Desk, COLORS)
+    que encajen en título y artista y no parezcan letra/karaoke/cover/remix; `alinear()` verifica
+    igualmente el audio entero antes de dar el visto bueno."""
     # Navidrome junta varios artistas con " • " (también vale ",", "&", "feat.", " x ")
     principal = re.split(r",|&|•|;| feat\.? | ft\.? | x ", artista or "", maxsplit=1, flags=re.I)[0].strip()
     t, a = _norm(titulo), _norm(principal)
     if not t:
         return []
+    t_raw = unicodedata.normalize("NFKD", str(titulo or "")).encode("ascii", "ignore").decode().lower()
+    excluidas = set(_NO_OFICIAL_RE.findall(t_raw))
     res = yt.search(f"{principal} {titulo}", filter="videos", limit=8) or []
-    out = []
+    omv, ugc, vistos = [], [], set()
     for v in res:
-        if v.get("videoType") != "MUSIC_VIDEO_TYPE_OMV" or not v.get("videoId"):
+        tipo = v.get("videoType")
+        vid = v.get("videoId")
+        if tipo not in ("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC") or not vid or vid in vistos:
             continue
         vt = _norm(v.get("title"))
         if not vt:              # título no latino o vacío: "" in t siempre sería True
@@ -323,10 +336,17 @@ def candidatos(yt, artista, titulo, limite=2):
             continue
         if a and a not in artistas and a not in vt:
             continue
-        out.append(v["videoId"])
-        if len(out) >= limite:
-            break
-    return out
+        if tipo == "MUSIC_VIDEO_TYPE_UGC":
+            if not a:
+                continue
+            vt_raw = unicodedata.normalize("NFKD", str(v.get("title") or "")).encode("ascii", "ignore").decode().lower()
+            if any(w not in excluidas for w in _NO_OFICIAL_RE.findall(vt_raw)):
+                continue
+            ugc.append(vid)
+        else:
+            omv.append(vid)
+        vistos.add(vid)
+    return (omv + ugc)[:limite]
 
 
 def bajar_audio(ytdlp, vid, carpeta):

@@ -165,6 +165,26 @@ class TestCandidatos(unittest.TestCase):
     def test_sin_titulo(self):
         self.assertEqual(videoclip.candidatos(FakeYT([]), "A", ""), [])
 
+    def test_fallback_ugc_sesiones_y_filtra_no_oficial(self):
+        yt = FakeYT([
+            {"videoId": "uuuuuuuuu11", "videoType": "MUSIC_VIDEO_TYPE_UGC",
+             "title": "Lia Kali - Cantaré (Letra)", "artists": [{"name": "Fan"}]},
+            {"videoId": "uuuuuuuuu22", "videoType": "MUSIC_VIDEO_TYPE_UGC",
+             "title": "Lia Kali - Cantaré | GALLERY SESSION", "artists": [{"name": "Gallery Sessions"}]},
+            {"videoId": "uuuuuuuuu33", "videoType": "MUSIC_VIDEO_TYPE_UGC",
+             "title": "Lia Kali - Cantaré Remix", "artists": [{"name": "DJ"}]},
+            {"videoId": "uuuuuuuuu55", "videoType": "MUSIC_VIDEO_TYPE_UGC",
+             "title": "Lia Kali - Cantaré (Audio)", "artists": [{"name": "Fan"}]},
+            {"videoId": "ooooooooo44", "videoType": "MUSIC_VIDEO_TYPE_OMV",
+             "title": "Cantaré", "artists": [{"name": "Lia Kali"}]},
+        ])
+        self.assertEqual(videoclip.candidatos(yt, "Lia Kali", "Cantaré (GALLERY SESSION)"),
+                         ["ooooooooo44", "uuuuuuuuu22"])
+        yt_solo_ugc = FakeYT(yt.res[:4])
+        self.assertEqual(videoclip.candidatos(yt_solo_ugc, "Lia Kali", "Cantaré (GALLERY SESSION)"),
+                         ["uuuuuuuuu22"])
+        self.assertEqual(videoclip.candidatos(yt_solo_ugc, "", "Cantaré (GALLERY SESSION)"), [])
+
 
 class TestCache(unittest.TestCase):
     def setUp(self):
