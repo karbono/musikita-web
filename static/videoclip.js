@@ -386,6 +386,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
   let fsMuteBtn = null;
   let fsVol = null;
   let fsLikeBtn = null;
+  let lastFsPlaying = null;
+  let lastFsMuted = null;
+  let lastFsLiked = null;
   let fsLyricsBtn = null;
   let fsLyricsBox = null;
   let fsLyricsCur = null;
@@ -658,12 +661,16 @@ export function initVideoclip({ toast = () => {} } = {}) {
     if (!fsBar || !enCompleta()) return;
     const st = player.state;
     const t = st.queue?.[st.index];
-    fsBarTitle.textContent = t?.title || "Sin reproducción";
-    fsBarArtist.textContent = t?.artist || "";
+    const titleTxt = t?.title || "Sin reproducción";
+    if (fsBarTitle.textContent !== titleTxt) fsBarTitle.textContent = titleTxt;
+    const artistTxt = t?.artist || "";
+    if (fsBarArtist.textContent !== artistTxt) fsBarArtist.textContent = artistTxt;
     const total = st.queue?.length || 0;
-    fsCount.textContent = total > 1 && st.index >= 0 ? `· ${st.index + 1} / ${total}` : "";
+    const countTxt = total > 1 && st.index >= 0 ? `· ${st.index + 1} / ${total}` : "";
+    if (fsCount.textContent !== countTxt) fsCount.textContent = countTxt;
     const liked = Boolean(t && (t.starred || player.getTrackGusto?.(t) === "like"));
-    if (fsLikeBtn) {
+    if (fsLikeBtn && lastFsLiked !== liked) {
+      lastFsLiked = liked;
       fsLikeBtn.innerHTML = liked ? SVG_LIKE_FILL : SVG_LIKE;
       fsLikeBtn.classList.toggle("active", liked);
       fsLikeBtn.setAttribute("aria-pressed", String(liked));
@@ -674,16 +681,23 @@ export function initVideoclip({ toast = () => {} } = {}) {
     }
     if (fsLyricsOn && t?.id && fsLyricsTrackId !== t.id) void cargarLetraFs(t);
     else pintarLetraFs();
-    fsPlayBtn.innerHTML = st.playing ? SVG_PAUSE : SVG_PLAY;
-    fsPlayBtn.setAttribute("aria-label", st.playing ? "Pausar" : "Reproducir");
+    const isPlaying = Boolean(st.playing);
+    if (lastFsPlaying !== isPlaying) {
+      lastFsPlaying = isPlaying;
+      fsPlayBtn.innerHTML = isPlaying ? SVG_PAUSE : SVG_PLAY;
+      fsPlayBtn.setAttribute("aria-label", isPlaying ? "Pausar" : "Reproducir");
+    }
     if (fsVol && fsMuteBtn) {
       const vol = Number(st.settings?.volume ?? audio.volume ?? 1);
       const muted = Boolean(audio.muted || vol === 0);
       fsVol.value = String(muted ? 0 : vol);
       fsVol.setAttribute("aria-valuetext", `${Math.round((muted ? 0 : vol) * 100)}%`);
       player.syncSliderValue(fsVol);
-      fsMuteBtn.innerHTML = muted ? SVG_MUTED : SVG_VOL;
-      fsMuteBtn.setAttribute("aria-label", muted ? "Activar sonido" : "Silenciar");
+      if (lastFsMuted !== muted) {
+        lastFsMuted = muted;
+        fsMuteBtn.innerHTML = muted ? SVG_MUTED : SVG_VOL;
+        fsMuteBtn.setAttribute("aria-label", muted ? "Activar sonido" : "Silenciar");
+      }
     }
     if (!fsDragging) {
       const dur = Number.isFinite(audio.duration) && audio.duration > 0

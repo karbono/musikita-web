@@ -958,6 +958,7 @@ body #np-video-wrap:fullscreen .finish-bar {
   cursor:pointer; transition:background .15s ease, transform .15s ease, color .15s ease;
   backdrop-filter:blur(8px);
 }
+.np-fs-btn svg { pointer-events:none; }
 .np-fs-btn.active { background:var(--accent-dim); color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent-glow); }
 .np-fs-lyrics { display:none; }
 .np-video-wrap:fullscreen .np-fs-lyrics:not(.hidden) {
