@@ -557,7 +557,10 @@ export function initVideoclip({ toast = () => {} } = {}) {
     else wrap.requestFullscreen?.().catch(() => toast("No se pudo poner a pantalla completa"));
   });
   video.addEventListener("dblclick", () => btnCompleta?.click());
-  document.addEventListener("fullscreenchange", tick);
+  document.addEventListener("fullscreenchange", () => {
+    if (!enCompleta() && wrap.classList.contains("np-video-waiting")) mostrarVideo(false);
+    tick();
+  });
   for (const ev of ["play", "pause", "seeked", "ratechange"]) audio.addEventListener(ev, tick);
   setInterval(tick, 250);
 
