@@ -499,8 +499,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
   function programarOcultarFs() {
     clearTimeout(fsHudTimer);
     if (!enCompleta() || !player.state.playing || fsDragging || wrap.classList.contains("np-video-waiting")) return;
+    if (fsBar?.contains(document.activeElement)) return;
     fsHudTimer = setTimeout(() => {
-      if (enCompleta() && player.state.playing && !fsDragging && !wrap.classList.contains("np-video-waiting")) {
+      if (enCompleta() && player.state.playing && !fsDragging && !wrap.classList.contains("np-video-waiting") && !fsBar?.contains(document.activeElement)) {
         wrap.classList.remove("np-fs-hud-open");
       }
     }, 3000);
