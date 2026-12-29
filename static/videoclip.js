@@ -393,6 +393,25 @@ export function initVideoclip({ toast = () => {} } = {}) {
   let fsLyricsReq = 0;
   let fsHudTimer = null;
   let fsDragging = false;
+  let fsWasPlaying = false;
+  const finishBar = document.getElementById("finish-bar");
+  let finishHomeParent = null;
+  let finishHomeNext = null;
+
+  function acoplarFinishBar(enFs) {
+    if (!finishBar) return;
+    if (enFs) {
+      if (finishBar.parentElement !== wrap) {
+        finishHomeParent = finishBar.parentElement;
+        finishHomeNext = finishBar.nextSibling;
+        wrap.append(finishBar);
+      }
+    } else if (finishHomeParent && finishBar.parentElement === wrap) {
+      finishHomeParent.insertBefore(finishBar, finishHomeNext);
+      finishHomeParent = null;
+      finishHomeNext = null;
+    }
+  }
 
   const limpiarTextoLinea = (raw) =>
     String(raw || "").replace(/<\d+:\d+(?:\.\d+)?>/g, "").replace(/\s+/g, " ").trim();
@@ -616,6 +635,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
     for (const ev of ["click", "dblclick", "pointerdown"]) {
       fsBar.addEventListener(ev, (e) => e.stopPropagation());
     }
+    fsBar.addEventListener("focusin", () => {
+      if (enCompleta()) mostrarControlesFs();
+    });
     fsBar.append(meta, prog, row);
     fsLyricsBox = document.createElement("div");
     fsLyricsBox.className = "np-fs-lyrics hidden";
@@ -675,10 +697,10 @@ export function initVideoclip({ toast = () => {} } = {}) {
   function programarOcultarFs() {
     clearTimeout(fsHudTimer);
     if (!enCompleta() || !player.state.playing || fsDragging || wrap.classList.contains("np-video-waiting")) return;
-    if (fsBar?.querySelector(":focus-visible")) return;
     fsHudTimer = setTimeout(() => {
-      if (enCompleta() && player.state.playing && !fsDragging && !wrap.classList.contains("np-video-waiting") && !fsBar?.querySelector(":focus-visible")) {
+      if (enCompleta() && player.state.playing && !fsDragging && !wrap.classList.contains("np-video-waiting")) {
         wrap.classList.remove("np-fs-hud-open");
+        if (fsBar?.contains(document.activeElement)) document.activeElement.blur?.();
       }
     }, 3000);
   }
@@ -893,7 +915,10 @@ export function initVideoclip({ toast = () => {} } = {}) {
   });
   video.addEventListener("dblclick", () => btnCompleta?.click());
   document.addEventListener("fullscreenchange", () => {
-    if (enCompleta()) {
+    const fs = enCompleta();
+    acoplarFinishBar(fs);
+    if (fs) {
+      fsWasPlaying = Boolean(player.state.playing);
       mostrarControlesFs();
     } else {
       clearTimeout(fsHudTimer);
@@ -942,14 +967,16 @@ export function initVideoclip({ toast = () => {} } = {}) {
   audio.addEventListener("durationchange", syncControlesFs);
   audio.addEventListener("loadedmetadata", syncControlesFs);
   player.subscribe(() => {
-    if (!enCompleta()) return;
+    if (!enCompleta()) { fsWasPlaying = Boolean(player.state.playing); return; }
     syncControlesFs();
-    if (!player.state.playing) {
+    const playing = Boolean(player.state.playing);
+    if (!playing) {
       clearTimeout(fsHudTimer);
       wrap.classList.add("np-fs-hud-open");
-    } else {
+    } else if (!fsWasPlaying) {
       programarOcultarFs();
     }
+    fsWasPlaying = playing;
   });
   for (const ev of ["play", "pause", "seeked", "ratechange"]) audio.addEventListener(ev, tick);
   setInterval(tick, 250);
