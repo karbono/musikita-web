@@ -80,9 +80,9 @@ export function bindDragReorder(
 
   const finish = (commit) => {
     if (!drag) return;
+    stopAutoScroll();
     const active = drag;
     drag = null;
-    stopAutoScroll();
     document.removeEventListener("keydown", onKeyCancel, true);
     container.classList.remove("is-reordering");
     clearIndicators();
@@ -165,6 +165,7 @@ export function bindDragReorder(
   };
 
   container.addEventListener("pointerdown", (e) => {
+    if (drag) return;
     const handle = e.target.closest("[data-drag-handle]");
     if (!handle || !container.contains(handle)) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;

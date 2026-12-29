@@ -114,8 +114,8 @@ class PlaylistReorderTests(unittest.TestCase):
 
 
 class LayoutAndAssetsTests(unittest.TestCase):
-    def test_v63_assets_and_dual_panels(self):
-        self.assertEqual(web_session.VERSION, "v63")
+    def test_v64_assets_and_dual_panels(self):
+        self.assertEqual(web_session.VERSION, "v64")
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         sw = (ROOT / "static" / "sw.js").read_text(encoding="utf-8")
         view_css = (ROOT / "static" / "view.css").read_text(encoding="utf-8")

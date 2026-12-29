@@ -1042,6 +1042,16 @@ function applyNpSideTab(tab, { persist = true } = {}) {
   }
 }
 
+matchMedia("(min-width:960px)").addEventListener("change", (ev) => {
+  if (!ev.matches && npView?.querySelector(".np-side")?.classList.contains("split")) {
+    applyNpSideTab("lyrics", { persist: false });
+  } else if (ev.matches && npView && !npView.classList.contains("hidden")) {
+    let savedTab = "lyrics";
+    try { savedTab = read(userKey("mk-np-side-tab"), "lyrics") || "lyrics"; } catch { /* opcional */ }
+    if (savedTab === "both") applyNpSideTab("both", { persist: false });
+  }
+});
+
 document.querySelectorAll("[data-np-tab]").forEach((btn) => {
   btn.addEventListener("click", () => applyNpSideTab(btn.dataset.npTab));
 });
@@ -2506,8 +2516,15 @@ function collectionHeader(record, tracks, playlist) {
         await reorderPlaylist(ui, record.id, prev, currentTracks, {
           label,
           onApplied: (applied) => {
+            const sameOrder = applied.length === currentTracks.length &&
+              applied.every((t, i) => String(t.id) === String(currentTracks[i]?.id));
             currentTracks = applied.slice();
-            paintSongs();
+            if (!sameOrder) {
+              paintSongs();
+              if (focusIdx !== null) {
+                songsEl.querySelector(`[data-drag-handle="${focusIdx}"]`)?.focus();
+              }
+            }
           },
           onRevert: (reverted) => {
             currentTracks = reverted.slice();
