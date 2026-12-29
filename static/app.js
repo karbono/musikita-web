@@ -837,7 +837,7 @@ async function refreshSidebarPlaylists() {
   const listEl = document.getElementById("sidebar-playlists");
   if (!listEl) return;
   try {
-    const pls = (await sub.playlists()).slice(0, 18);
+    const pls = await sub.playlists();
     if (!pls.length) {
       listEl.innerHTML = `<div class="muted small" style="padding:4px 10px">Sin playlists</div>`;
       return;
