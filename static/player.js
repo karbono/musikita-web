@@ -721,6 +721,13 @@ function queueOrder(queue) {
   return order;
 }
 
+export function undoMoveIndex(currentIdx, fromIdx, toIdx) {
+  if (currentIdx === toIdx) return fromIdx;
+  if (toIdx < currentIdx && fromIdx >= currentIdx) return currentIdx - 1;
+  if (toIdx > currentIdx && fromIdx <= currentIdx) return currentIdx + 1;
+  return currentIdx;
+}
+
 export function moveQueueItem(fromIdx, toIdx) {
   if (remote) return onToast("Desde el mando no se puede editar la cola");
   const len = state.queue.length;
@@ -743,14 +750,7 @@ export function moveQueueItem(fromIdx, toIdx) {
     if (state.queue.length !== snapshot.length || state.queue.some((t, i) => t !== snapshot[i])) {
       return onToast("La cola ha cambiado");
     }
-    let restoredIdx = state.index;
-    if (restoredIdx === toIdx) {
-      restoredIdx = fromIdx;
-    } else if (toIdx < restoredIdx && fromIdx >= restoredIdx) {
-      restoredIdx--;
-    } else if (toIdx > restoredIdx && fromIdx <= restoredIdx) {
-      restoredIdx++;
-    }
+    const restoredIdx = undoMoveIndex(state.index, fromIdx, toIdx);
     state.queue.splice(0, state.queue.length, ...prevQueue);
     state.index = Math.max(0, Math.min(restoredIdx, prevQueue.length - 1));
     saveQueueState();
