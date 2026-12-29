@@ -6,6 +6,7 @@ import { icon, esc, mountRows, scrollToRow, retry, read, write, claveArtista, gu
 import { refreshStage, closeLook, coverButtons, currentLook, setLook } from "./stage.js";
 import { guidePending, guideSeen, openGuide } from "./guide.js";
 import { finishNotices, initFinish, setFinishNotices } from "./finish.js";
+import { bindDragReorder, dragHandleHTML, moveItem } from "./reorder.js";
 let atmosphere, THEME_PRESETS, SCENES, SKINS, plainSkin, scheduledSkin;
 const FAMILIAS = [
   { label: "Mix general", value: "" },
@@ -353,10 +354,24 @@ async function loadLyricsForTrack(track, force=false, override=null) {
   }
 }
 
+function canShowDualDrawers() {
+  return window.innerWidth >= 1360;
+}
+
+matchMedia("(min-width:1360px)").addEventListener("change", (ev) => {
+  if (!ev.matches && !queueDrawer.classList.contains("hidden") && !lyricsDrawer.classList.contains("hidden")) {
+    lyricsDrawer.classList.add("hidden");
+    document.getElementById("btn-lyrics")?.classList.remove("active");
+  }
+});
+
 function toggleLyricsDrawer() {
   const opening = lyricsDrawer.classList.contains("hidden");
-  if (opening) queueDrawer.classList.add("hidden");
-  lyricsDrawer.classList.toggle("hidden");
+  if (opening && !canShowDualDrawers()) {
+    queueDrawer.classList.add("hidden");
+    document.getElementById("btn-queue")?.classList.remove("active");
+  }
+  lyricsDrawer.classList.toggle("hidden", !opening);
   document.getElementById("btn-lyrics")?.classList.toggle("active", opening);
   if (opening) {
     loadLyricsForTrack(player.state.queue[player.state.index]);
@@ -595,7 +610,8 @@ function queueRows(root, st, np, scroll) {
     if (scroll) scrollToRow(root,st.index);
   } else {
     mountRows(root,st.queue,(t,i)=>`
-      <div class="track-row compact ${i===st.index?"playing":""}" ${idxAttr}="${i}">
+      <div class="track-row compact reorderable ${i===st.index?"playing":""}" ${idxAttr}="${i}">
+        ${dragHandleHTML(i, t.title)}
         <img class="track-thumb" src="${esc(coverUrl(t.coverArt || t.albumId,100))}" alt="" loading="lazy">
         <button class="track-info" data-qplay="${i}">
           <div class="track-title truncate">${esc(t.title)}</div>
@@ -606,6 +622,12 @@ function queueRows(root, st, np, scroll) {
         container.querySelectorAll("[data-qplay]").forEach(b=>b.onclick=()=>player.jumpTo(Number(b.dataset.qplay)));
         container.querySelectorAll("[data-qdel]").forEach(b=>b.onclick=()=>player.removeFromQueue(Number(b.dataset.qdel)));
       },{index:scroll ? st.index : -1,height:60});
+    bindDragReorder(root, {
+      rowSelector: `[${idxAttr}]`,
+      idxAttr,
+      canStart: () => !player.state.remote,
+      onMove: (from, to) => player.moveQueueItem(from, to),
+    });
   }
   if (scroll) root.querySelector(".playing")?.scrollIntoView({block:"nearest"});
 }
@@ -634,6 +656,11 @@ function openNowPlaying() {
   import("./videoclip.js").then(({ initVideoclip }) => initVideoclip({ toast }))
     .catch(() => toast("No se pudo cargar el vídeo"));
   document.getElementById("btn-now-playing")?.classList.add("active");
+  if (!matchMedia("(max-width:820px)").matches) {
+    let savedTab = "lyrics";
+    try { savedTab = read(userKey("mk-np-side-tab"), "lyrics") || "lyrics"; } catch { /* opcional */ }
+    applyNpSideTab(savedTab, { persist: false });
+  }
   loadLyricsForTrack(player.state.queue[player.state.index]);
   renderNowPlaying(player.state);
   updateActiveLyricLine(true);
@@ -763,23 +790,32 @@ function openQueueDrawer({ onlyDesktop = false } = {}) {
       document.querySelector('[data-np-mob-tab="queue"]')?.click();
       return;
     }
-    document.querySelectorAll("[data-np-tab]").forEach((b) => b.classList.toggle("active", b.dataset.npTab === "queue"));
-    npLyricsBody?.classList.add("hidden");
-    npQueueList?.classList.remove("hidden");
+    const side = npView.querySelector(".np-side");
+    if (side?.classList.contains("split") && window.innerWidth >= 960) return;
+    applyNpSideTab("queue");
     return;
   }
-  lyricsDrawer.classList.add("hidden");
-  document.getElementById("btn-lyrics")?.classList.remove("active");
+  if (!canShowDualDrawers()) {
+    lyricsDrawer.classList.add("hidden");
+    document.getElementById("btn-lyrics")?.classList.remove("active");
+  }
   queueDrawer.classList.remove("hidden");
+  document.getElementById("btn-queue")?.classList.add("active");
   renderQueueDrawer(player.state, { scrollToActive: true });
 }
 
 document.getElementById("btn-queue").addEventListener("click", () => {
   const opening = queueDrawer.classList.contains("hidden");
   if (opening) openQueueDrawer();
-  else queueDrawer.classList.add("hidden");
+  else {
+    queueDrawer.classList.add("hidden");
+    document.getElementById("btn-queue")?.classList.remove("active");
+  }
 });
-document.getElementById("btn-close-queue").addEventListener("click", () => queueDrawer.classList.add("hidden"));
+document.getElementById("btn-close-queue").addEventListener("click", () => {
+  queueDrawer.classList.add("hidden");
+  document.getElementById("btn-queue")?.classList.remove("active");
+});
 document.getElementById("btn-lyrics")?.addEventListener("click", toggleLyricsDrawer);
 document.getElementById("btn-close-lyrics")?.addEventListener("click", () => {
   lyricsDrawer.classList.add("hidden");
@@ -990,13 +1026,24 @@ document.getElementById("np-album-btn")?.addEventListener("click", () => {
   closeNowPlaying();
   navigate(`#album/${encodeURIComponent(track.albumId)}`);
 });
-document.querySelectorAll("[data-np-tab]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const tab = btn.dataset.npTab;
-    document.querySelectorAll("[data-np-tab]").forEach((b) => b.classList.toggle("active", b === btn));
-    npLyricsBody?.classList.toggle("hidden", tab !== "lyrics");
-    npQueueList?.classList.toggle("hidden", tab !== "queue");
+function applyNpSideTab(tab, { persist = true } = {}) {
+  const effective = tab === "both" && window.innerWidth < 960 ? "lyrics" : tab;
+  const side = npView?.querySelector(".np-side");
+  side?.classList.toggle("split", effective === "both");
+  document.querySelectorAll("[data-np-tab]").forEach((b) => {
+    const active = b.dataset.npTab === effective;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", String(active));
   });
+  npLyricsBody?.classList.toggle("hidden", effective === "queue");
+  npQueueList?.classList.toggle("hidden", effective === "lyrics");
+  if (persist) {
+    try { write(userKey("mk-np-side-tab"), effective); } catch { /* opcional */ }
+  }
+}
+
+document.querySelectorAll("[data-np-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => applyNpSideTab(btn.dataset.npTab));
 });
 document.querySelectorAll("[data-np-mob-tab]").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -1007,9 +1054,7 @@ document.querySelectorAll("[data-np-mob-tab]").forEach((btn) => {
     });
     if (npView) npView.dataset.mobTab = tab;
     if (tab === "lyrics" || tab === "queue") {
-      document.querySelectorAll("[data-np-tab]").forEach((b) => b.classList.toggle("active", b.dataset.npTab === tab));
-      npLyricsBody?.classList.toggle("hidden", tab !== "lyrics");
-      npQueueList?.classList.toggle("hidden", tab !== "queue");
+      applyNpSideTab(tab, { persist: false });
     }
   });
 });
@@ -1100,7 +1145,7 @@ window.addEventListener("hashchange", handleRoute);
 const capasAtras = [
   ["np", npView, () => closeNowPlaying()],
   ["letra", lyricsDrawer, () => { lyricsDrawer.classList.add("hidden"); document.getElementById("btn-lyrics")?.classList.remove("active"); }],
-  ["cola", queueDrawer, () => queueDrawer.classList.add("hidden")],
+  ["cola", queueDrawer, () => { queueDrawer.classList.add("hidden"); document.getElementById("btn-queue")?.classList.remove("active"); }],
   ["modal", modalDialog, () => modalDialog.close()],
   ["videoclip", document.getElementById("videoclip-dialog"), (el) => el.close()],
 ].filter(([, el]) => el);
@@ -1232,7 +1277,7 @@ async function handleRoute() {
 }
 
 function mountSongs(root, songs, opts = {}) {
-  mountRows(root, songs, (s,i) => songRowHTML(s,i), el => bindSongRows(songs, el, opts));
+  mountRows(root, songs, (s,i) => songRowHTML(s,i,"",opts.reorderable), el => bindSongRows(songs, el, opts));
 }
 
 // --- Componentes reutilizables ---
@@ -1292,10 +1337,11 @@ async function openLibraryAlbum(albumId) {
   }
 }
 
-function songRowHTML(s, i, listKey = "") {
+function songRowHTML(s, i, listKey = "", reorderable = false) {
   const playing = player.state.queue[player.state.index]?.id === s.id;
   return `
-    <div class="track-row ${playing ? "playing" : ""}" data-song-id="${esc(s.id)}">
+    <div class="track-row ${reorderable ? "reorderable" : ""} ${playing ? "playing" : ""}" data-song-id="${esc(s.id)}" data-idx="${i}">
+      ${reorderable ? dragHandleHTML(i, s.title) : ""}
       <img class="track-thumb" src="${esc(coverUrl(s.coverArt || s.albumId || s.id, 100))}" alt="" loading="lazy">
       <div class="track-info" role="button" tabindex="0" style="cursor:pointer" data-play-song="${esc(s.id)}" data-list-key="${esc(listKey)}" data-idx="${i}">
         <div class="track-title truncate">${esc(s.title)}</div>
@@ -1310,7 +1356,7 @@ function songRowHTML(s, i, listKey = "") {
     </div>`;
 }
 
-function bindSongRows(songs, root = mainEl, { asSingle = false, playlistId = null } = {}) {
+function bindSongRows(songs, root = mainEl, { asSingle = false, playlistId = null, onReorder = null } = {}) {
   root.querySelectorAll("[data-play-song]").forEach((el) => {
     if (el.dataset.bound) return;
     el.dataset.bound = "1";
@@ -1333,7 +1379,7 @@ function bindSongRows(songs, root = mainEl, { asSingle = false, playlistId = nul
       e.stopPropagation();
       const idx = Number(btn.dataset.idx);
       const s = songs[idx] || songs.find((x) => x.id === btn.dataset.songMenu);
-      if (s) openSongMenu(s, { playlistId, playlistIdx: idx, tracks:songs });
+      if (s) openSongMenu(s, { playlistId, playlistIdx: idx, tracks:songs, onReorder });
     });
   });
 }
@@ -2402,11 +2448,12 @@ async function openYTAlbumModal(album) {
 
 // --- Vista: BIBLIOTECA ---
 function collectionHeader(record, tracks, playlist) {
+  let currentTracks = tracks.slice();
   const name = record.name || record.title;
   const prefix = playlist ? "pl" : "alb";
   const cover = esc(coverUrl(record.coverArt || record.id, 300));
-  const duration = formatTotalDuration(tracks.reduce((acc,s)=>acc + (Number(s.duration)||0),0));
-  const meta = [record.year,tracks.length+" temas",duration].filter(Boolean).map(esc).join(" · ");
+  const duration = formatTotalDuration(currentTracks.reduce((acc,s)=>acc + (Number(s.duration)||0),0));
+  const meta = [record.year,currentTracks.length+" temas",duration].filter(Boolean).map(esc).join(" · ");
   mainEl.innerHTML = `<button type="button" class="hero-back" data-back>${icon("back",15)} Volver</button>
     <div class="hero-header hero-banner collection">
       <img class="hero-backdrop" src="${cover}" alt="">
@@ -2422,26 +2469,117 @@ function collectionHeader(record, tracks, playlist) {
         <button class="btn-primary" id="${prefix}-play-all">${icon("play",15)} Reproducir</button>
         <button class="btn-icon" id="${prefix}-shuffle" title="Aleatorio" aria-label="Aleatorio">${icon("shuffle")}</button>
         <button class="btn-icon" id="${prefix}-enqueue" title="A la cola" aria-label="Añadir a la cola">${icon("queue")}</button>
+        <button class="btn-icon" id="${prefix}-lyrics" title="Ver letra" aria-label="Mostrar letra">${icon("lyrics")}</button>
         ${playlist ? "" : `<button class="btn-icon" id="alb-star" aria-label="Favorito" title="Favorito" aria-pressed="${Boolean(record.starred)}">${icon("like")}</button>`}
         <button class="btn-icon" id="collection-more" aria-label="Más opciones" title="Más opciones">${icon("more")}</button>
       </div>
     </div>
     <div class="list" id="${prefix}-songs"></div>`;
   const button = action => document.getElementById(prefix + "-" + action);
-  button("play-all").onclick = () => player.playQueue(tracks);
-  button("shuffle").onclick = () => player.playShuffled(tracks);
-  button("enqueue").onclick = () => player.addManyToQueue(tracks);
-  for (const key of ["play-all","shuffle","enqueue"]) button(key).disabled = !tracks.length;
+  const songsEl = button("songs");
+  const canReorder = Boolean(playlist && currentTracks.length > 1);
+  let applyPlaylistOrder = null;
+
+  const paintSongs = () => {
+    if (!currentTracks.length) {
+      songsEl.innerHTML = '<div class="empty-state">Todavía no hay temas.</div>';
+      return;
+    }
+    songsEl.innerHTML = "";
+    mountSongs(songsEl, currentTracks, {
+      playlistId: playlist ? record.id : null,
+      reorderable: canReorder,
+      onReorder: applyPlaylistOrder,
+    });
+  };
+
+  if (playlist) {
+    applyPlaylistOrder = async (nextTracks, label = "Playlist reordenada", focusIdx = null) => {
+      const prev = currentTracks;
+      currentTracks = nextTracks.slice();
+      paintSongs();
+      if (focusIdx !== null) {
+        songsEl.querySelector(`[data-drag-handle="${focusIdx}"]`)?.focus();
+      }
+      try {
+        const { reorderPlaylist } = await import("./listening.js");
+        await reorderPlaylist(ui, record.id, prev, currentTracks, {
+          label,
+          onApplied: (applied) => {
+            currentTracks = applied.slice();
+            paintSongs();
+          },
+          onRevert: (reverted) => {
+            currentTracks = reverted.slice();
+            paintSongs();
+          },
+        });
+      } catch (err) {
+        currentTracks = prev.slice();
+        paintSongs();
+        toast(err?.message || "No se pudo reordenar la playlist");
+      }
+    };
+    bindDragReorder(songsEl, {
+      rowSelector: ".track-row.reorderable",
+      idxAttr: "data-idx",
+      canStart: () => currentTracks.length > 1,
+      onMove: (from, to) => {
+        if (from === to || to < 0 || to >= currentTracks.length) return;
+        const keepFocus = songsEl.contains(document.activeElement) && document.activeElement?.matches?.("[data-drag-handle]");
+        void applyPlaylistOrder(moveItem(currentTracks, from, to), "Playlist reordenada", keepFocus ? to : null);
+      },
+    });
+  }
+
+  button("play-all").onclick = () => player.playQueue(currentTracks);
+  button("shuffle").onclick = () => player.playShuffled(currentTracks);
+  button("enqueue").onclick = () => player.addManyToQueue(currentTracks);
+  button("lyrics").onclick = toggleLyricsDrawer;
+  for (const key of ["play-all","shuffle","enqueue"]) button(key).disabled = !currentTracks.length;
   document.getElementById("collection-more").onclick = () => {
+    const sortMenu = canReorder ? `
+      <details class="collection-check">
+        <summary>Ordenar playlist</summary>
+        <div class="stack gap-xs" style="padding-top:8px">
+          <button type="button" class="side-action" data-pl-sort="title">Por título (A–Z)</button>
+          <button type="button" class="side-action" data-pl-sort="artist">Por artista (A–Z)</button>
+          <button type="button" class="side-action" data-pl-sort="album">Por álbum (A–Z)</button>
+          <button type="button" class="side-action" data-pl-sort="duration">Por duración (corta → larga)</button>
+          <button type="button" class="side-action" data-pl-sort="reverse">Invertir orden actual</button>
+        </div>
+      </details>` : "";
     modalBody.innerHTML = `<div class="row between"><h3 class="truncate">${esc(name)}</h3>
       <button class="btn-icon" aria-label="Cerrar">${icon("close")}</button></div>
-      ${tracks.length ? '<details class="collection-check"><summary>Revisar pistas y formatos</summary><div></div></details>' : ""}
+      ${sortMenu}
+      ${currentTracks.length ? '<details class="collection-check"><summary>Revisar pistas y formatos</summary><div></div></details>' : ""}
       <button class="side-action danger" id="${prefix}-delete">${icon("delete")} ${playlist?"Eliminar playlist":"Borrar de la biblioteca"}</button>`;
     modalBody.querySelector("button").onclick = () => modalDialog.close();
-    const report = modalBody.querySelector(".collection-check");
+    modalBody.querySelectorAll("[data-pl-sort]").forEach((btn) => {
+      btn.onclick = () => {
+        const mode = btn.dataset.plSort;
+        const coll = new Intl.Collator("es", { sensitivity: "base", numeric: true });
+        let sorted;
+        let label;
+        if (mode === "reverse") {
+          sorted = currentTracks.slice().reverse();
+          label = "Orden de la playlist invertido";
+        } else if (mode === "duration") {
+          sorted = currentTracks.slice().sort((a, b) => (Number(a.duration) || 0) - (Number(b.duration) || 0));
+          label = "Playlist ordenada por duración";
+        } else {
+          sorted = currentTracks.slice().sort((a, b) => coll.compare(a[mode] || "", b[mode] || ""));
+          const names = { title: "título", artist: "artista", album: "álbum" };
+          label = `Playlist ordenada por ${names[mode] || mode}`;
+        }
+        modalDialog.close();
+        void applyPlaylistOrder?.(sorted, label);
+      };
+    });
+    const report = modalBody.querySelectorAll(".collection-check")[canReorder ? 1 : 0];
     if (report) report.ontoggle = () => {
       if (!report.open) return;
-      const { formats, repeats, low, gaps } = inspectCollection(tracks,playlist);
+      const { formats, repeats, low, gaps } = inspectCollection(currentTracks,playlist);
       const section = (title, items) => items.length ? `
         <h4>${title} (${items.length})</h4>
         ${items.slice(0,20).map(value=>`<div class="truncate">${esc(value)}</div>`).join("")}
@@ -2464,8 +2602,7 @@ function collectionHeader(record, tracks, playlist) {
     });
     modalDialog.showModal();
   };
-  if (!tracks.length) button("songs").innerHTML = '<div class="empty-state">Todavía no hay temas.</div>';
-  else mountSongs(button("songs"), tracks, { playlistId:playlist ? record.id : null });
+  paintSongs();
 }
 
 async function renderAlbumDetail(id) {
@@ -2633,7 +2770,10 @@ async function renderPlaylistDetail(id) {
 }
 
 // --- Modales ---
-async function openSongMenu(song, { playlistId = null, playlistIdx = -1, tracks = [] } = {}) {
+async function openSongMenu(song, { playlistId = null, playlistIdx = -1, tracks = [], onReorder = null } = {}) {
+  const canMoveInPl = Boolean(playlistId && onReorder && tracks.length > 1 && playlistIdx >= 0);
+  const canMoveUp = canMoveInPl && playlistIdx > 0;
+  const canMoveDown = canMoveInPl && playlistIdx < tracks.length - 1;
   modalBody.innerHTML = `
     <div class="row between">
       <h3 class="truncate">${esc(song.title)}</h3>
@@ -2647,11 +2787,31 @@ async function openSongMenu(song, { playlistId = null, playlistIdx = -1, tracks 
     <button class="side-action" id="sm-pl">${icon("playlist")} Añadir a una playlist</button>
     ${song.albumId ? `<button class="side-action" id="sm-alb">${icon("disc")} Ir al álbum</button>` : ""}
     ${song.artistId ? `<button class="side-action" id="sm-art">${icon("artist")} Ir al artista</button>` : ""}
+    ${canMoveUp ? `<button class="side-action" id="sm-move-up">${icon("up")} Subir posición</button>` : ""}
+    ${canMoveDown ? `<button class="side-action" id="sm-move-down">${icon("moveDown")} Bajar posición</button>` : ""}
+    ${canMoveUp ? `<button class="side-action" id="sm-move-top">${icon("up")} Mover al principio</button>` : ""}
+    ${canMoveDown ? `<button class="side-action" id="sm-move-bottom">${icon("moveDown")} Mover al final</button>` : ""}
     ${playlistId ? `<button class="side-action" id="sm-rem-pl">${icon("close")} Quitar de esta playlist</button>` : ""}
     <button class="side-action" style="color:var(--danger)" id="sm-del">${icon("delete")} Borrar de biblioteca</button>
   `;
   modalDialog.showModal();
   document.getElementById("sm-close").addEventListener("click", () => modalDialog.close());
+  document.getElementById("sm-move-up")?.addEventListener("click", () => {
+    modalDialog.close();
+    void onReorder(moveItem(tracks, playlistIdx, playlistIdx - 1), "Canción movida arriba");
+  });
+  document.getElementById("sm-move-down")?.addEventListener("click", () => {
+    modalDialog.close();
+    void onReorder(moveItem(tracks, playlistIdx, playlistIdx + 1), "Canción movida abajo");
+  });
+  document.getElementById("sm-move-top")?.addEventListener("click", () => {
+    modalDialog.close();
+    void onReorder(moveItem(tracks, playlistIdx, 0), "Canción movida al principio");
+  });
+  document.getElementById("sm-move-bottom")?.addEventListener("click", () => {
+    modalDialog.close();
+    void onReorder(moveItem(tracks, playlistIdx, tracks.length - 1), "Canción movida al final");
+  });
   document.getElementById("sm-play").addEventListener("click", () => {
     modalDialog.close();
     player.playSingle(song);

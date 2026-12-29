@@ -3184,6 +3184,53 @@ def quitar_de_playlist():
     return jsonify(ok=True, removed=len(indexes))
 
 
+@app.post("/api/web/playlist/reordenar")
+def reordenar_playlist():
+    """Comprueba el orden actual y reescribe la playlist en una sola actualización POST."""
+    request.max_content_length = 2 * 1024 * 1024
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Faltan datos de la playlist"), 400
+    ident = data.get("playlistId")
+    ids = data.get("ids")
+    fp = data.get("fingerprint")
+    if not (isinstance(ident, str) and 0 < len(ident) <= 128 and
+            isinstance(fp, str) and len(fp) == 64 and
+            isinstance(ids, list) and 1 <= len(ids) <= 5000 and
+            all(isinstance(s, str) and 0 < len(s) <= 256 for s in ids)):
+        return jsonify(error="Orden no válido"), 400
+    with _playlist_lock:
+        try:
+            playlist = _playlist_request("getPlaylist", id=ident)["playlist"]
+            current_ids = [str(track["id"]) for track in playlist.get("entry", [])]
+            snapshot = json.dumps(current_ids, ensure_ascii=False, separators=(",", ":")).encode()
+            if (str(playlist["id"]) != ident or playlist.get("songCount", len(current_ids)) != len(current_ids)
+                    or fp != hashlib.sha256(snapshot).hexdigest()
+                    or sorted(ids) != sorted(current_ids)):
+                return jsonify(error="La playlist ha cambiado. Vuelve a abrirla y prueba de nuevo."), 409
+            new_snapshot = json.dumps(ids, ensure_ascii=False, separators=(",", ":")).encode()
+            new_fp = hashlib.sha256(new_snapshot).hexdigest()
+            if ids == current_ids:
+                return jsonify(ok=True, changed=False, fingerprint=new_fp)
+            form = dict(
+                g.web_auth,
+                v="1.16.1",
+                c="MusiquitaWeb",
+                f="json",
+                playlistId=ident,
+                songIndexToRemove=list(range(len(current_ids))),
+                songIdToAdd=ids,
+            )
+            res = requests.post(f"{NAVIDROME_HTTP}/rest/updatePlaylist.view", data=form,
+                                allow_redirects=False, timeout=30)
+            res.raise_for_status()
+            if res.json().get("subsonic-response", {}).get("status") != "ok":
+                return jsonify(error="El servidor rechazó la reordenación"), 502
+        except (requests.RequestException, ValueError, AttributeError, KeyError, TypeError):
+            return jsonify(error="No se pudo confirmar la reordenación. Vuelve a abrir la playlist."), 502
+    return jsonify(ok=True, changed=True, fingerprint=new_fp)
+
+
 _scrobble_lock = threading.Lock()
 _scrobble_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scrobble")
 

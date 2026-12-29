@@ -370,6 +370,66 @@ async function fingerprint(ids) {
   return Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
 }
 
+const reordersInFlight = new Set();
+
+export function hasPendingRemoval(playlistId) {
+  return removals.has(String(playlistId));
+}
+
+export async function reorderPlaylist(ui, playlistId, oldTracks, newTracks, { onApplied, onRevert, label = "Playlist reordenada", allowUndo = true } = {}) {
+  const ident = String(playlistId);
+  if (hasPendingRemoval(ident)) {
+    ui.toast("Confirma o deshaz la retirada pendiente antes de reordenar");
+    onRevert?.(oldTracks);
+    return false;
+  }
+  if (reordersInFlight.has(ident)) {
+    ui.toast("Espera a que se guarde el cambio anterior");
+    onRevert?.(oldTracks);
+    return false;
+  }
+  const oldIds = oldTracks.map((s) => String(s.id));
+  const newIds = newTracks.map((s) => String(s.id));
+  if (oldIds.length !== newIds.length || !oldIds.length) {
+    onRevert?.(oldTracks);
+    return false;
+  }
+  if (oldIds.every((id, i) => id === newIds[i])) return true;
+
+  reordersInFlight.add(ident);
+  try {
+    const fp = await fingerprint(oldIds);
+    await apiJson("/api/web/playlist/reordenar", {
+      method: "POST",
+      body: JSON.stringify({ playlistId: ident, fingerprint: fp, ids: newIds }),
+    });
+    onApplied?.(newTracks);
+    ui.refreshPlaylists();
+    if (allowUndo) {
+      ui.toast(label, () => {
+        void reorderPlaylist(ui, ident, newTracks, oldTracks, {
+          onApplied,
+          onRevert,
+          label: "Orden anterior restaurado",
+          allowUndo: false,
+        });
+      });
+    } else {
+      ui.toast(label);
+    }
+    return true;
+  } catch (error) {
+    ui.toast(error.message || "No se pudo reordenar la playlist");
+    onRevert?.(oldTracks);
+    if (location.hash === "#playlist/" + encodeURIComponent(ident)) {
+      ui.navigate(location.hash);
+    }
+    return false;
+  } finally {
+    reordersInFlight.delete(ident);
+  }
+}
+
 export function removeFromPlaylist(ui, playlistId, index, tracks) {
   const ident = String(playlistId);
   let group = removals.get(ident);
