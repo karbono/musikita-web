@@ -114,10 +114,13 @@ class PlaylistReorderTests(unittest.TestCase):
 
 
 class LayoutAndAssetsTests(unittest.TestCase):
-    def test_v67_assets_and_dual_panels(self):
-        self.assertEqual(web_session.VERSION, "v67")
+    def test_v68_assets_and_dual_panels(self):
+        self.assertEqual(web_session.VERSION, "v68")
         api_js = (ROOT / "static" / "api.js").read_text(encoding="utf-8")
+        vc_js = (ROOT / "static" / "videoclip.js").read_text(encoding="utf-8")
         self.assertIn("String(p.owner).trim().toLowerCase() === user", api_js)
+        self.assertNotIn("if (!si && enCompleta()) document.exitFullscreen()", vc_js)
+        self.assertIn("np-video-waiting", vc_js)
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         sw = (ROOT / "static" / "sw.js").read_text(encoding="utf-8")
         view_css = (ROOT / "static" / "view.css").read_text(encoding="utf-8")

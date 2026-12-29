@@ -2,7 +2,7 @@
 // audio de Navidrome. El servidor (/api/videoclip) busca el vídeo y calcula el desfase de la
 // intro comparando el audio; solo devuelve "ok" si cuadra en varios puntos del tema. Si es el
 // mismo tema con cortes ("no_coincide"), se ofrece verlo aparte con su propio sonido.
-import { apiJson, conAuth } from "./api.js";
+import { apiJson, conAuth, coverUrl } from "./api.js";
 import * as player from "./player.js";
 
 const PREF = "musikita_np_media";          // "cover" | "video"
@@ -282,12 +282,74 @@ export function initVideoclip({ toast = () => {} } = {}) {
     }
   }
 
-  function texto(t) {
-    if (estadoEl && estadoEl.textContent !== (t || "")) estadoEl.textContent = t || "";
+  let fsFallback = null;
+  let fsBg = null;
+  let fsCover = null;
+  let fsTitle = null;
+  let fsArtist = null;
+  let fsStatus = null;
+  let ultimoTexto = "";
+
+  function asegurarFallback() {
+    if (fsFallback) return;
+    fsFallback = document.createElement("div");
+    fsFallback.className = "np-video-fs-fallback";
+    fsFallback.setAttribute("aria-live", "polite");
+    fsBg = document.createElement("img");
+    fsBg.className = "np-vfs-bg";
+    fsBg.alt = "";
+    fsBg.setAttribute("aria-hidden", "true");
+    const card = document.createElement("div");
+    card.className = "np-vfs-card";
+    fsCover = document.createElement("img");
+    fsCover.className = "np-vfs-cover";
+    fsCover.alt = "";
+    fsTitle = document.createElement("div");
+    fsTitle.className = "np-vfs-title";
+    fsArtist = document.createElement("div");
+    fsArtist.className = "np-vfs-artist";
+    fsStatus = document.createElement("div");
+    fsStatus.className = "np-vfs-status";
+    card.append(fsCover, fsTitle, fsArtist, fsStatus);
+    fsFallback.append(fsBg, card);
+    fsFallback.addEventListener("dblclick", () => btnCompleta?.click());
+    wrap.append(fsFallback);
   }
 
+  function actualizarFallback() {
+    asegurarFallback();
+    const t = player.state.queue?.[player.state.index];
+    const src = t ? coverUrl(t.coverArt || t.albumId || t.id, 600) : "/static/icon.svg";
+    if (fsCover.getAttribute("src") !== src) {
+      fsCover.src = src;
+      fsBg.src = src;
+    }
+    fsTitle.textContent = t?.title || "";
+    fsArtist.textContent = t?.artist || "";
+    fsStatus.textContent = ultimoTexto || "";
+  }
+
+  function texto(t) {
+    ultimoTexto = t || "";
+    if (estadoEl && estadoEl.textContent !== ultimoTexto) estadoEl.textContent = ultimoTexto;
+    if (fsStatus && wrap.classList.contains("np-video-waiting") && fsStatus.textContent !== ultimoTexto) {
+      fsStatus.textContent = ultimoTexto;
+    }
+  }
+
+  // Nunca salir de pantalla completa al cambiar de canción o esperar búfer:
+  // si el vídeo no está listo en fullscreen, se mantiene wrap visible con la carátula.
   function mostrarVideo(si) {
-    if (!si && enCompleta()) document.exitFullscreen().catch(() => {});
+    const esperando = !si && enCompleta();
+    wrap.classList.toggle("np-video-waiting", esperando);
+    if (esperando) {
+      actualizarFallback();
+      btnCompleta?.classList.remove("hidden");
+      wrap.classList.remove("hidden");
+      cover.classList.add("hidden");
+      view.classList.add("np-video-mode");
+      return;
+    }
     btnCompleta?.classList.toggle("hidden", !si);
     wrap.classList.toggle("hidden", !si);
     cover.classList.toggle("hidden", si);
