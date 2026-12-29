@@ -348,12 +348,170 @@ export function initVideoclip({ toast = () => {} } = {}) {
       wrap.classList.remove("hidden");
       cover.classList.add("hidden");
       view.classList.add("np-video-mode");
+      mostrarControlesFs();
       return;
     }
     btnCompleta?.classList.toggle("hidden", !si);
     wrap.classList.toggle("hidden", !si);
     cover.classList.toggle("hidden", si);
     view.classList.toggle("np-video-mode", si);
+  }
+
+  // --- Controles básicos en pantalla completa (auto-ocultables mientras reproduce) ---
+  const SVG_PREV = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zm3.5 7 10.5 7V5z"/></svg>';
+  const SVG_NEXT = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 19l10.5-7L4 5z"/></svg>';
+  const SVG_PLAY = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+  const SVG_PAUSE = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+  const SVG_EXIT_FS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
+
+  let fsBar = null;
+  let fsBarTitle = null;
+  let fsBarArtist = null;
+  let fsCur = null;
+  let fsDur = null;
+  let fsSeek = null;
+  let fsPlayBtn = null;
+  let fsHudTimer = null;
+  let fsDragging = false;
+
+  function asegurarControlesFs() {
+    if (fsBar) return;
+    fsBar = document.createElement("div");
+    fsBar.className = "np-fs-controls";
+    fsBar.setAttribute("role", "group");
+    fsBar.setAttribute("aria-label", "Controles de reproducción en pantalla completa");
+
+    const meta = document.createElement("div");
+    meta.className = "np-fs-meta";
+    fsBarTitle = document.createElement("div");
+    fsBarTitle.className = "np-fs-title truncate";
+    fsBarArtist = document.createElement("div");
+    fsBarArtist.className = "np-fs-artist truncate";
+    meta.append(fsBarTitle, fsBarArtist);
+
+    const prog = document.createElement("div");
+    prog.className = "np-fs-progress";
+    fsCur = document.createElement("span");
+    fsCur.className = "time";
+    fsCur.textContent = "0:00";
+    fsSeek = document.createElement("input");
+    fsSeek.type = "range";
+    fsSeek.min = "0";
+    fsSeek.max = "1000";
+    fsSeek.step = "1";
+    fsSeek.value = "0";
+    fsSeek.setAttribute("aria-label", "Progreso en pantalla completa");
+    fsDur = document.createElement("span");
+    fsDur.className = "time";
+    fsDur.textContent = "0:00";
+    prog.append(fsCur, fsSeek, fsDur);
+
+    const row = document.createElement("div");
+    row.className = "np-fs-row";
+    const spacer = document.createElement("span");
+    spacer.className = "np-fs-spacer";
+    const center = document.createElement("div");
+    center.className = "np-fs-buttons";
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "np-fs-btn";
+    prevBtn.setAttribute("aria-label", "Anterior");
+    prevBtn.title = "Anterior";
+    prevBtn.innerHTML = SVG_PREV;
+    prevBtn.addEventListener("click", () => { player.prevTrack(); mostrarControlesFs(); });
+
+    fsPlayBtn = document.createElement("button");
+    fsPlayBtn.type = "button";
+    fsPlayBtn.className = "np-fs-btn np-fs-play";
+    fsPlayBtn.setAttribute("aria-label", "Reproducir o pausar");
+    fsPlayBtn.title = "Reproducir / Pausar";
+    fsPlayBtn.innerHTML = SVG_PLAY;
+    fsPlayBtn.addEventListener("click", () => { player.togglePlay(); mostrarControlesFs(); });
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "np-fs-btn";
+    nextBtn.setAttribute("aria-label", "Siguiente");
+    nextBtn.title = "Siguiente";
+    nextBtn.innerHTML = SVG_NEXT;
+    nextBtn.addEventListener("click", () => { player.nextTrack(); mostrarControlesFs(); });
+    center.append(prevBtn, fsPlayBtn, nextBtn);
+
+    const exitBtn = document.createElement("button");
+    exitBtn.type = "button";
+    exitBtn.className = "np-fs-btn np-fs-exit";
+    exitBtn.setAttribute("aria-label", "Salir de pantalla completa");
+    exitBtn.title = "Salir de pantalla completa (Esc)";
+    exitBtn.innerHTML = SVG_EXIT_FS;
+    exitBtn.addEventListener("click", () => {
+      if (enCompleta()) document.exitFullscreen().catch(() => {});
+    });
+    row.append(spacer, center, exitBtn);
+
+    fsSeek.addEventListener("pointerdown", () => { fsDragging = true; clearTimeout(fsHudTimer); });
+    fsSeek.addEventListener("touchstart", () => { fsDragging = true; clearTimeout(fsHudTimer); }, { passive: true });
+    for (const ev of ["pointerup", "pointercancel", "touchend", "touchcancel", "lostpointercapture", "blur"]) {
+      fsSeek.addEventListener(ev, () => {
+        fsDragging = false;
+        programarOcultarFs();
+      });
+    }
+    fsSeek.addEventListener("input", () => {
+      const frac = Number(fsSeek.value) / 1000;
+      const dur = Number.isFinite(audio.duration) ? audio.duration : (Number(player.state.queue?.[player.state.index]?.duration) || 0);
+      fsCur.textContent = player.formatTime(dur * frac);
+      player.syncSliderValue(fsSeek);
+      player.previewSeekFraction(frac);
+    });
+    fsSeek.addEventListener("change", () => {
+      player.seekFraction(Number(fsSeek.value) / 1000);
+      mostrarControlesFs();
+    });
+
+    for (const ev of ["click", "dblclick", "pointerdown"]) {
+      fsBar.addEventListener(ev, (e) => e.stopPropagation());
+    }
+    fsBar.append(meta, prog, row);
+    wrap.append(fsBar);
+  }
+
+  function syncControlesFs() {
+    if (!fsBar || !enCompleta()) return;
+    const st = player.state;
+    const t = st.queue?.[st.index];
+    fsBarTitle.textContent = t?.title || "Sin reproducción";
+    fsBarArtist.textContent = t?.artist || "";
+    fsPlayBtn.innerHTML = st.playing ? SVG_PAUSE : SVG_PLAY;
+    fsPlayBtn.setAttribute("aria-label", st.playing ? "Pausar" : "Reproducir");
+    if (!fsDragging) {
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0
+        ? audio.duration
+        : (Number(t?.duration) || 0);
+      const cur = Number.isFinite(audio.currentTime) ? Math.max(0, audio.currentTime) : 0;
+      const frac = dur > 0 ? Math.min(1, cur / dur) : 0;
+      fsSeek.value = String(Math.round(frac * 1000));
+      player.syncSliderValue(fsSeek);
+      fsCur.textContent = player.formatTime(cur);
+      fsDur.textContent = player.formatTime(dur);
+    }
+  }
+
+  function programarOcultarFs() {
+    clearTimeout(fsHudTimer);
+    if (!enCompleta() || !player.state.playing || fsDragging || wrap.classList.contains("np-video-waiting")) return;
+    fsHudTimer = setTimeout(() => {
+      if (enCompleta() && player.state.playing && !fsDragging && !wrap.classList.contains("np-video-waiting")) {
+        wrap.classList.remove("np-fs-hud-open");
+      }
+    }, 3000);
+  }
+
+  function mostrarControlesFs() {
+    if (!enCompleta()) return;
+    asegurarControlesFs();
+    syncControlesFs();
+    wrap.classList.add("np-fs-hud-open");
+    programarOcultarFs();
   }
 
   function recargar(espera = 0) {
@@ -558,8 +716,32 @@ export function initVideoclip({ toast = () => {} } = {}) {
   });
   video.addEventListener("dblclick", () => btnCompleta?.click());
   document.addEventListener("fullscreenchange", () => {
-    if (!enCompleta() && wrap.classList.contains("np-video-waiting")) mostrarVideo(false);
+    if (enCompleta()) {
+      mostrarControlesFs();
+    } else {
+      clearTimeout(fsHudTimer);
+      wrap.classList.remove("np-fs-hud-open");
+      if (wrap.classList.contains("np-video-waiting")) mostrarVideo(false);
+    }
     tick();
+  });
+  for (const ev of ["pointermove", "pointerdown", "keydown"]) {
+    wrap.addEventListener(ev, () => {
+      if (enCompleta()) mostrarControlesFs();
+    });
+  }
+  audio.addEventListener("timeupdate", syncControlesFs);
+  audio.addEventListener("durationchange", syncControlesFs);
+  audio.addEventListener("loadedmetadata", syncControlesFs);
+  player.subscribe(() => {
+    if (!enCompleta()) return;
+    syncControlesFs();
+    if (!player.state.playing) {
+      clearTimeout(fsHudTimer);
+      wrap.classList.add("np-fs-hud-open");
+    } else {
+      programarOcultarFs();
+    }
   });
   for (const ev of ["play", "pause", "seeked", "ratechange"]) audio.addEventListener(ev, tick);
   setInterval(tick, 250);
