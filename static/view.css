@@ -932,7 +932,7 @@ body:has(#now-playing-view:not(.hidden)) .finish-bar { bottom:auto; top:calc(66p
   opacity:1; pointer-events:auto; transform:translateY(0);
 }
 .np-video-wrap:fullscreen:not(.np-fs-hud-open):not(.np-video-waiting) { cursor:none; }
-.np-video-wrap:fullscreen .finish-bar {
+body #np-video-wrap:fullscreen .finish-bar {
   position:absolute; z-index:6; top:max(22px,env(safe-area-inset-top,0px)); bottom:auto;
 }
 .np-fs-meta { display:flex; flex-direction:column; gap:2px; min-width:0; }
