@@ -342,6 +342,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
   // si el vídeo no está listo en fullscreen, se mantiene wrap visible con la carátula.
   function mostrarVideo(si) {
     const esperando = !si && enCompleta();
+    const saliendoDeEspera = si && wrap.classList.contains("np-video-waiting");
     wrap.classList.toggle("np-video-waiting", esperando);
     if (esperando) {
       actualizarFallback();
@@ -356,6 +357,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
     wrap.classList.toggle("hidden", !si);
     cover.classList.toggle("hidden", si);
     view.classList.toggle("np-video-mode", si);
+    if (si && enCompleta() && (saliendoDeEspera || (wrap.classList.contains("np-fs-hud-open") && !fsHudTimer))) {
+      programarOcultarFs();
+    }
   }
 
   // --- Controles básicos en pantalla completa (auto-ocultables mientras reproduce) ---
@@ -696,8 +700,10 @@ export function initVideoclip({ toast = () => {} } = {}) {
 
   function programarOcultarFs() {
     clearTimeout(fsHudTimer);
+    fsHudTimer = null;
     if (!enCompleta() || !player.state.playing || fsDragging || wrap.classList.contains("np-video-waiting")) return;
     fsHudTimer = setTimeout(() => {
+      fsHudTimer = null;
       if (enCompleta() && player.state.playing && !fsDragging && !wrap.classList.contains("np-video-waiting")) {
         wrap.classList.remove("np-fs-hud-open");
         if (fsBar?.contains(document.activeElement)) document.activeElement.blur?.();
@@ -922,6 +928,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
       mostrarControlesFs();
     } else {
       clearTimeout(fsHudTimer);
+      fsHudTimer = null;
       wrap.classList.remove("np-fs-hud-open");
       if (wrap.classList.contains("np-video-waiting")) mostrarVideo(false);
     }
@@ -972,6 +979,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     const playing = Boolean(player.state.playing);
     if (!playing) {
       clearTimeout(fsHudTimer);
+      fsHudTimer = null;
       wrap.classList.add("np-fs-hud-open");
     } else if (!fsWasPlaying) {
       programarOcultarFs();
