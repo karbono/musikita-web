@@ -747,9 +747,9 @@ export function moveQueueItem(fromIdx, toIdx) {
     if (restoredIdx === toIdx) {
       restoredIdx = fromIdx;
     } else if (toIdx < restoredIdx && fromIdx >= restoredIdx) {
-      restoredIdx++;
-    } else if (toIdx > restoredIdx && fromIdx <= restoredIdx) {
       restoredIdx--;
+    } else if (toIdx > restoredIdx && fromIdx <= restoredIdx) {
+      restoredIdx++;
     }
     state.queue.splice(0, state.queue.length, ...prevQueue);
     state.index = Math.max(0, Math.min(restoredIdx, prevQueue.length - 1));
