@@ -48,6 +48,7 @@ test("dragHandleHTML escapa atributos peligrosos", () => {
 test("undoMoveIndex calcula la inversa exacta de moveQueueItem", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mk-undo-"));
   try {
+    writeFileSync(join(dir, "package.json"), '{"type":"module"}');
     writeFileSync(join(dir, "api.js"), "export const sub={};export const ytm={};export const streamUrl=()=>'';export const coverUrl=()=>'';");
     writeFileSync(join(dir, "player.mjs"), readFileSync(join(here, "..", "..", "static", "player.js"), "utf8"));
     const { undoMoveIndex } = await import(pathToFileURL(join(dir, "player.mjs")).href);
