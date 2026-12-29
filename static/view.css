@@ -928,10 +928,11 @@ body:has(#now-playing-view:not(.hidden)) .finish-bar { bottom:auto; top:calc(66p
   transition:opacity .2s ease, transform .2s ease;
 }
 .np-video-wrap:fullscreen.np-fs-hud-open .np-fs-controls,
-.np-video-wrap:fullscreen.np-video-waiting .np-fs-controls {
+.np-video-wrap:fullscreen.np-video-waiting .np-fs-controls,
+.np-video-wrap:fullscreen .np-fs-controls:focus-within {
   opacity:1; pointer-events:auto; transform:translateY(0);
 }
-.np-video-wrap:fullscreen:not(.np-fs-hud-open):not(.np-video-waiting) { cursor:none; }
+.np-video-wrap:fullscreen:not(.np-fs-hud-open):not(.np-video-waiting):not(:has(.np-fs-controls:focus-within)) { cursor:none; }
 .np-fs-meta { display:flex; flex-direction:column; gap:2px; min-width:0; }
 .np-fs-title { color:#fff; font-size:clamp(1rem,1.6vw,1.25rem); font-weight:600; text-shadow:0 1px 10px #000b; }
 .np-fs-artist { color:#dce6f5cc; font-size:.9rem; text-shadow:0 1px 8px #000b; }
