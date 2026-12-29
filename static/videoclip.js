@@ -2,10 +2,11 @@
 // audio de Navidrome. El servidor (/api/videoclip) busca el vídeo y calcula el desfase de la
 // intro comparando el audio; solo devuelve "ok" si cuadra en varios puntos del tema. Si es el
 // mismo tema con cortes ("no_coincide"), se ofrece verlo aparte con su propio sonido.
-import { apiJson, conAuth, coverUrl } from "./api.js";
+import { apiJson, conAuth, coverUrl, ytm } from "./api.js";
 import * as player from "./player.js";
 
 const PREF = "musikita_np_media";          // "cover" | "video"
+const PREF_FS_LYRICS = "musikita_fs_lyrics";
 const PREF_CALIDAD = "musikita_video_calidad";   // "auto" | 360 | 480 | 720 | 1080
 const PREF_DESFASES = "musikita_video_desfases";  // { temaId: segundos a mano }
 const PREF_VELOCIDAD = "musikita_velocidad";
@@ -365,18 +366,89 @@ export function initVideoclip({ toast = () => {} } = {}) {
   const SVG_EXIT_FS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
   const SVG_VOL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
   const SVG_MUTED = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+  const SVG_LIKE = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
+  const SVG_LIKE_FILL = '<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
+  const SVG_DISLIKE = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>';
+  const SVG_LYRICS = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>';
 
   let fsBar = null;
   let fsBarTitle = null;
   let fsBarArtist = null;
+  let fsCount = null;
   let fsCur = null;
   let fsDur = null;
   let fsSeek = null;
   let fsPlayBtn = null;
   let fsMuteBtn = null;
   let fsVol = null;
+  let fsLikeBtn = null;
+  let fsLyricsBtn = null;
+  let fsLyricsBox = null;
+  let fsLyricsCur = null;
+  let fsLyricsNext = null;
+  let fsLyricsOn = localStorage.getItem(PREF_FS_LYRICS) === "1";
+  let fsLyricsTrackId = null;
+  let fsLyricsLines = [];
+  let fsLyricsOffset = 0;
+  let fsLyricsReq = 0;
   let fsHudTimer = null;
   let fsDragging = false;
+
+  const limpiarTextoLinea = (raw) =>
+    String(raw || "").replace(/<\d+:\d+(?:\.\d+)?>/g, "").replace(/\s+/g, " ").trim();
+
+  async function cargarLetraFs(t) {
+    if (!fsLyricsOn || !enCompleta() || !t?.id) return;
+    if (fsLyricsTrackId === t.id) return;
+    fsLyricsTrackId = t.id;
+    fsLyricsLines = [];
+    fsLyricsOffset = 0;
+    pintarLetraFs();
+    const req = ++fsLyricsReq;
+    try {
+      const params = { id: t.id, titulo: t.title || "", artista: t.artist || "", album: t.album || "" };
+      if (t.duration) params.duracion = Math.round(t.duration);
+      const data = await ytm.letra(params);
+      if (req !== fsLyricsReq || fsLyricsTrackId !== t.id) return;
+      if (data?.sincronizada && Array.isArray(data.lineas)) {
+        fsLyricsOffset = Number(data.ajuste_ms) || 0;
+        fsLyricsLines = data.lineas
+          .map((l) => ({ t: Number(l.t) || 0, texto: limpiarTextoLinea(l.texto) }))
+          .filter((l) => l.texto);
+      }
+      pintarLetraFs();
+    } catch {
+      if (req === fsLyricsReq) {
+        fsLyricsLines = [];
+        pintarLetraFs();
+      }
+    }
+  }
+
+  function pintarLetraFs() {
+    if (!fsLyricsBox) return;
+    if (!fsLyricsOn || !enCompleta() || !fsLyricsLines.length) {
+      fsLyricsBox.classList.add("hidden");
+      fsLyricsCur.textContent = "";
+      fsLyricsNext.textContent = "";
+      return;
+    }
+    const ms = Math.max(0, (Number(audio.currentTime) || 0) * 1000) + fsLyricsOffset;
+    let idx = -1;
+    for (let i = 0; i < fsLyricsLines.length; i++) {
+      if (fsLyricsLines[i].t <= ms + 120) idx = i;
+      else break;
+    }
+    const curTxt = idx >= 0 ? fsLyricsLines[idx].texto : "";
+    const nextTxt = fsLyricsLines[idx + 1]?.texto || "";
+    if (!curTxt && !nextTxt) {
+      fsLyricsBox.classList.add("hidden");
+      return;
+    }
+    fsLyricsBox.classList.remove("hidden");
+    if (fsLyricsCur.textContent !== curTxt) fsLyricsCur.textContent = curTxt;
+    if (fsLyricsNext.textContent !== nextTxt) fsLyricsNext.textContent = nextTxt;
+  }
 
   function asegurarControlesFs() {
     if (fsBar) return;
@@ -389,9 +461,14 @@ export function initVideoclip({ toast = () => {} } = {}) {
     meta.className = "np-fs-meta";
     fsBarTitle = document.createElement("div");
     fsBarTitle.className = "np-fs-title truncate";
-    fsBarArtist = document.createElement("div");
+    const subRow = document.createElement("div");
+    subRow.className = "np-fs-sub";
+    fsBarArtist = document.createElement("span");
     fsBarArtist.className = "np-fs-artist truncate";
-    meta.append(fsBarTitle, fsBarArtist);
+    fsCount = document.createElement("span");
+    fsCount.className = "np-fs-count";
+    subRow.append(fsBarArtist, fsCount);
+    meta.append(fsBarTitle, subRow);
 
     const prog = document.createElement("div");
     prog.className = "np-fs-progress";
@@ -464,6 +541,46 @@ export function initVideoclip({ toast = () => {} } = {}) {
     nextBtn.addEventListener("click", () => { player.nextTrack(); mostrarControlesFs(); });
     center.append(prevBtn, fsPlayBtn, nextBtn);
 
+    const rightGroup = document.createElement("div");
+    rightGroup.className = "np-fs-right";
+
+    fsLikeBtn = document.createElement("button");
+    fsLikeBtn.type = "button";
+    fsLikeBtn.className = "np-fs-btn";
+    fsLikeBtn.setAttribute("aria-label", "Me gusta");
+    fsLikeBtn.title = "Me gusta (L)";
+    fsLikeBtn.innerHTML = SVG_LIKE;
+    fsLikeBtn.addEventListener("click", () => { player.toggleLikeCurrent(); mostrarControlesFs(); });
+
+    const dislikeBtn = document.createElement("button");
+    dislikeBtn.type = "button";
+    dislikeBtn.className = "np-fs-btn";
+    dislikeBtn.setAttribute("aria-label", "No me gusta");
+    dislikeBtn.title = "No me gusta y saltar";
+    dislikeBtn.innerHTML = SVG_DISLIKE;
+    dislikeBtn.addEventListener("click", () => { player.dislikeCurrent(); mostrarControlesFs(); });
+
+    fsLyricsBtn = document.createElement("button");
+    fsLyricsBtn.type = "button";
+    fsLyricsBtn.className = "np-fs-btn";
+    fsLyricsBtn.setAttribute("aria-label", "Mostrar u ocultar letra");
+    fsLyricsBtn.setAttribute("aria-pressed", String(fsLyricsOn));
+    fsLyricsBtn.title = "Letra compacta";
+    fsLyricsBtn.innerHTML = SVG_LYRICS;
+    fsLyricsBtn.addEventListener("click", () => {
+      fsLyricsOn = !fsLyricsOn;
+      localStorage.setItem(PREF_FS_LYRICS, fsLyricsOn ? "1" : "0");
+      fsLyricsBtn.classList.toggle("active", fsLyricsOn);
+      fsLyricsBtn.setAttribute("aria-pressed", String(fsLyricsOn));
+      if (fsLyricsOn) {
+        fsLyricsTrackId = null;
+        void cargarLetraFs(player.state.queue?.[player.state.index]);
+      } else {
+        pintarLetraFs();
+      }
+      mostrarControlesFs();
+    });
+
     const exitBtn = document.createElement("button");
     exitBtn.type = "button";
     exitBtn.className = "np-fs-btn np-fs-exit";
@@ -473,7 +590,8 @@ export function initVideoclip({ toast = () => {} } = {}) {
     exitBtn.addEventListener("click", () => {
       if (enCompleta()) document.exitFullscreen().catch(() => {});
     });
-    row.append(volWrap, center, exitBtn);
+    rightGroup.append(fsLikeBtn, dislikeBtn, fsLyricsBtn, exitBtn);
+    row.append(volWrap, center, rightGroup);
 
     fsSeek.addEventListener("pointerdown", () => { fsDragging = true; clearTimeout(fsHudTimer); });
     fsSeek.addEventListener("touchstart", () => { fsDragging = true; clearTimeout(fsHudTimer); }, { passive: true });
@@ -499,7 +617,15 @@ export function initVideoclip({ toast = () => {} } = {}) {
       fsBar.addEventListener(ev, (e) => e.stopPropagation());
     }
     fsBar.append(meta, prog, row);
-    wrap.append(fsBar);
+    fsLyricsBox = document.createElement("div");
+    fsLyricsBox.className = "np-fs-lyrics hidden";
+    fsLyricsBox.setAttribute("aria-live", "polite");
+    fsLyricsCur = document.createElement("div");
+    fsLyricsCur.className = "np-fs-lyric-cur";
+    fsLyricsNext = document.createElement("div");
+    fsLyricsNext.className = "np-fs-lyric-next";
+    fsLyricsBox.append(fsLyricsCur, fsLyricsNext);
+    wrap.append(fsLyricsBox, fsBar);
   }
 
   function syncControlesFs() {
@@ -508,6 +634,20 @@ export function initVideoclip({ toast = () => {} } = {}) {
     const t = st.queue?.[st.index];
     fsBarTitle.textContent = t?.title || "Sin reproducción";
     fsBarArtist.textContent = t?.artist || "";
+    const total = st.queue?.length || 0;
+    fsCount.textContent = total > 1 && st.index >= 0 ? `· ${st.index + 1} / ${total}` : "";
+    const liked = Boolean(t && (t.starred || player.getTrackGusto?.(t) === "like"));
+    if (fsLikeBtn) {
+      fsLikeBtn.innerHTML = liked ? SVG_LIKE_FILL : SVG_LIKE;
+      fsLikeBtn.classList.toggle("active", liked);
+      fsLikeBtn.setAttribute("aria-pressed", String(liked));
+    }
+    if (fsLyricsBtn) {
+      fsLyricsBtn.classList.toggle("active", fsLyricsOn);
+      fsLyricsBtn.setAttribute("aria-pressed", String(fsLyricsOn));
+    }
+    if (fsLyricsOn && t?.id && fsLyricsTrackId !== t.id) void cargarLetraFs(t);
+    else pintarLetraFs();
     fsPlayBtn.innerHTML = st.playing ? SVG_PAUSE : SVG_PLAY;
     fsPlayBtn.setAttribute("aria-label", st.playing ? "Pausar" : "Reproducir");
     if (fsVol && fsMuteBtn) {
@@ -762,11 +902,42 @@ export function initVideoclip({ toast = () => {} } = {}) {
     }
     tick();
   });
-  for (const ev of ["pointermove", "pointerdown", "keydown"]) {
+  for (const ev of ["pointermove", "pointerdown"]) {
     wrap.addEventListener(ev, () => {
       if (enCompleta()) mostrarControlesFs();
     });
   }
+  document.addEventListener("keydown", (e) => {
+    if (!enCompleta()) return;
+    if (e.target.closest?.("input,textarea,select,[contenteditable]")) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (e.shiftKey) player.prevTrack();
+      else {
+        const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+        if (dur > 0) player.seekFraction(Math.max(0, (audio.currentTime - 10) / dur));
+      }
+      mostrarControlesFs();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (e.shiftKey) player.nextTrack();
+      else {
+        const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+        if (dur > 0) player.seekFraction(Math.min(1, (audio.currentTime + 10) / dur));
+      }
+      mostrarControlesFs();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const cur = Number(player.state.settings?.volume ?? audio.volume ?? 1);
+      player.setVolume(Math.min(1, Math.round((cur + 0.05) * 100) / 100));
+      mostrarControlesFs();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const cur = Number(player.state.settings?.volume ?? audio.volume ?? 1);
+      player.setVolume(Math.max(0, Math.round((cur - 0.05) * 100) / 100));
+      mostrarControlesFs();
+    }
+  });
   audio.addEventListener("timeupdate", syncControlesFs);
   audio.addEventListener("durationchange", syncControlesFs);
   audio.addEventListener("loadedmetadata", syncControlesFs);
