@@ -721,6 +721,43 @@ function queueOrder(queue) {
   return order;
 }
 
+export function moveQueueItem(fromIdx, toIdx) {
+  if (remote) return onToast("Desde el mando no se puede editar la cola");
+  const len = state.queue.length;
+  if (fromIdx < 0 || fromIdx >= len || toIdx < 0 || toIdx >= len || fromIdx === toIdx) return;
+  const prevQueue = state.queue.slice();
+  const [moved] = state.queue.splice(fromIdx, 1);
+  state.queue.splice(toIdx, 0, moved);
+  if (state.index === fromIdx) {
+    state.index = toIdx;
+  } else if (fromIdx < state.index && toIdx >= state.index) {
+    state.index--;
+  } else if (fromIdx > state.index && toIdx <= state.index) {
+    state.index++;
+  }
+  const snapshot = state.queue.slice();
+  saveQueueState();
+  notify();
+  onToast("Orden de la cola actualizado", () => {
+    if (remote) return onToast("Desde el mando no se puede editar la cola");
+    if (state.queue.length !== snapshot.length || state.queue.some((t, i) => t !== snapshot[i])) {
+      return onToast("La cola ha cambiado");
+    }
+    let restoredIdx = state.index;
+    if (restoredIdx === toIdx) {
+      restoredIdx = fromIdx;
+    } else if (toIdx < restoredIdx && fromIdx >= restoredIdx) {
+      restoredIdx++;
+    } else if (toIdx > restoredIdx && fromIdx <= restoredIdx) {
+      restoredIdx--;
+    }
+    state.queue.splice(0, state.queue.length, ...prevQueue);
+    state.index = Math.max(0, Math.min(restoredIdx, prevQueue.length - 1));
+    saveQueueState();
+    notify();
+  });
+}
+
 export function removeFromQueue(idx) {
   if (remote) return onToast("Desde el mando no se puede editar la cola");
   if (idx < 0 || idx >= state.queue.length) return;

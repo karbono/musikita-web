@@ -1,7 +1,7 @@
-const CACHE_NAME = "musiquita-shell-v60";
+const CACHE_NAME = "musiquita-shell-v61";
 const core = ["/", "/static/icon.svg", "/static/icon-192.png", "/manifest.webmanifest",
-  ...["app.js", "api.js", "player.js", "style.css", "view.css", "skins.css", "stage.js", "light.css", "mode.js", "guide.js", "finish.js", "widgets.js", "insights.js", "karaoke.js"]
-    .map(name => "/static/v60/" + name)];
+  ...["app.js", "api.js", "player.js", "style.css", "view.css", "skins.css", "stage.js", "light.css", "mode.js", "guide.js", "finish.js", "widgets.js", "insights.js", "karaoke.js", "reorder.js"]
+    .map(name => "/static/v61/" + name)];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(core)).then(() => self.skipWaiting()));
@@ -21,7 +21,7 @@ self.addEventListener("fetch", e => {
     e.respondWith(fetch(request).catch(async () => (await caches.open(CACHE_NAME)).match("/")));
     return;
   }
-  if (!core.includes(u.pathname) && !/^\/static\/v60\/[a-z0-9-]+\.(js|css)$/.test(u.pathname)) return;
+  if (!core.includes(u.pathname) && !/^\/static\/v61\/[a-z0-9-]+\.(js|css)$/.test(u.pathname)) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(request);

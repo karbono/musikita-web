@@ -9,11 +9,11 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <meta name="theme-color" content="#0f172a">
-  <link rel="stylesheet" href="/static/v60/style.css">
-  <link rel="stylesheet" href="/static/v60/view.css">
-  <link rel="stylesheet" href="/static/v60/skins.css">
-  <link rel="stylesheet" href="/static/v60/light.css">
-  <script src="/static/v60/mode.js"></script>
+  <link rel="stylesheet" href="/static/v61/style.css">
+  <link rel="stylesheet" href="/static/v61/view.css">
+  <link rel="stylesheet" href="/static/v61/skins.css">
+  <link rel="stylesheet" href="/static/v61/light.css">
+  <script src="/static/v61/mode.js"></script>
 </head>
 <body>
   <div id="ambient-images" class="ambient-images" aria-hidden="true"><div class="amb-layer"></div><div class="amb-layer"></div></div>
@@ -283,11 +283,14 @@
         <div class="np-side-tabs">
           <button class="chip active" data-np-tab="lyrics">Letra</button>
           <button class="chip" data-np-tab="queue">A continuación</button>
+          <button class="chip np-tab-both" data-np-tab="both" title="Ver letra y cola a la vez">Ambas</button>
         </div>
-        <div class="np-side-panel" id="np-lyrics-body">
-          <div class="empty-state">Reproduce una canción para ver su letra</div>
+        <div class="np-side-panels">
+          <div class="np-side-panel" id="np-lyrics-body">
+            <div class="empty-state">Reproduce una canción para ver su letra</div>
+          </div>
+          <div class="np-side-panel hidden" id="np-queue-list"></div>
         </div>
-        <div class="np-side-panel hidden" id="np-queue-list"></div>
       </div>
     </div>
   </section>
@@ -462,6 +465,6 @@
   <audio id="audio-main" preload="auto"></audio>
   <audio id="audio-preview" preload="auto"></audio>
 
-  <script type="module" src="/static/v60/app.js"></script>
+  <script type="module" src="/static/v61/app.js"></script>
 </body>
 </html>
