@@ -916,3 +916,40 @@ body:has(#now-playing-view:not(.hidden)) .finish-bar { bottom:auto; top:calc(66p
   background:#0007; border:1px solid #ffffff22;
 }
 .np-vfs-status:empty { display:none; }
+
+/* Controles básicos superpuestos en pantalla completa del videoclip */
+.np-fs-controls { display:none; }
+.np-video-wrap:fullscreen .np-fs-controls {
+  position:absolute; left:0; right:0; bottom:0; z-index:4;
+  display:flex; flex-direction:column; gap:10px;
+  padding:52px clamp(18px,4vw,42px) max(22px,env(safe-area-inset-bottom,0px));
+  background:linear-gradient(to top,rgba(0,0,0,.86) 0%,rgba(0,0,0,.48) 55%,transparent 100%);
+  opacity:0; pointer-events:none; transform:translateY(10px);
+  transition:opacity .2s ease, transform .2s ease;
+}
+.np-video-wrap:fullscreen.np-fs-hud-open .np-fs-controls,
+.np-video-wrap:fullscreen.np-video-waiting .np-fs-controls {
+  opacity:1; pointer-events:auto; transform:translateY(0);
+}
+.np-video-wrap:fullscreen:not(.np-fs-hud-open):not(.np-video-waiting) { cursor:none; }
+.np-fs-meta { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.np-fs-title { color:#fff; font-size:clamp(1rem,1.6vw,1.25rem); font-weight:600; text-shadow:0 1px 10px #000b; }
+.np-fs-artist { color:#dce6f5cc; font-size:.9rem; text-shadow:0 1px 8px #000b; }
+.np-fs-progress { display:flex; align-items:center; gap:12px; width:100%; }
+.np-fs-progress .time { color:#eef3fa; font-size:.86rem; min-width:38px; text-align:center; font-variant-numeric:tabular-nums; }
+.np-fs-progress input[type=range] { flex:1; min-width:0; block-size:32px; touch-action:none; cursor:pointer; }
+.np-fs-row {
+  display:grid; grid-template-columns:44px 1fr 44px; align-items:center; gap:12px;
+}
+.np-fs-buttons { display:flex; align-items:center; justify-content:center; gap:clamp(14px,3vw,26px); }
+.np-fs-btn {
+  appearance:none; border:0; background:rgba(255,255,255,.12); color:#fff;
+  width:44px; height:44px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center;
+  cursor:pointer; transition:background .15s ease, transform .15s ease;
+  backdrop-filter:blur(8px);
+}
+.np-fs-btn:hover, .np-fs-btn:focus-visible { background:rgba(255,255,255,.24); outline-offset:2px; }
+.np-fs-btn:active { transform:scale(.94); }
+.np-fs-play { width:54px; height:54px; background:var(--accent); color:#0b101b; }
+.np-fs-play:hover, .np-fs-play:focus-visible { background:color-mix(in srgb,var(--accent) 88%,#fff); }
+.np-fs-exit { justify-self:end; }
