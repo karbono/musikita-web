@@ -211,7 +211,11 @@ export const sub = {
     ),
   artist: (id) => subsonic("getArtist", { id }).then((r) => r.artist),
   song: (id) => subsonic("getSong", { id }).then((r) => r.song),
-  playlists: () => subsonic("getPlaylists").then((r) => r.playlists?.playlist || []),
+  playlists: () => subsonic("getPlaylists").then((r) => {
+    const all = r.playlists?.playlist || [];
+    const user = (account?.user || "").trim().toLowerCase();
+    return user ? all.filter((p) => !p.owner || String(p.owner).trim().toLowerCase() === user) : all;
+  }),
   playlist: (id) => subsonic("getPlaylist", { id }).then((r) => r.playlist),
   createPlaylist: (name, songId = []) => subsonic("createPlaylist", { name, songId }),
   updatePlaylist: (playlistId, extra) => subsonic("updatePlaylist", { playlistId, ...extra }),
