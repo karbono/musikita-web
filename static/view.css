@@ -943,9 +943,16 @@ body:has(#now-playing-view:not(.hidden)) .finish-bar { bottom:auto; top:calc(66p
 .np-fs-progress .time { color:#eef3fa; font-size:.86rem; min-width:38px; text-align:center; font-variant-numeric:tabular-nums; }
 .np-fs-progress input[type=range] { flex:1; min-width:0; block-size:32px; touch-action:none; cursor:pointer; }
 .np-fs-row {
-  display:grid; grid-template-columns:44px 1fr 44px; align-items:center; gap:12px;
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px;
 }
+.np-fs-vol {
+  display:flex; align-items:center; gap:8px; justify-self:start; min-width:0; max-width:190px; width:100%;
+}
+.np-fs-vol input[type=range] { flex:1; min-width:56px; block-size:32px; touch-action:none; cursor:pointer; }
 .np-fs-buttons { display:flex; align-items:center; justify-content:center; gap:clamp(14px,3vw,26px); }
+@media (max-width:600px) {
+  .np-fs-vol input[type=range] { display:none; }
+}
 .np-fs-btn {
   appearance:none; border:0; background:rgba(255,255,255,.12); color:#fff;
   width:44px; height:44px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center;
