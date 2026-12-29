@@ -826,8 +826,13 @@ export function togglePlay() {
   if (!state.queue.length) return;
   if (audio.paused) {
     stopPreview();
-    audio.play().catch(() => {});
     state.playing = true;
+    audio.play().catch(() => {
+      if (audio.paused) {
+        state.playing = false;
+        notify();
+      }
+    });
   } else {
     audio.pause();
     state.playing = false;
