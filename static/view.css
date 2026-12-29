@@ -755,7 +755,7 @@ body:has(#now-playing-view:not(.hidden)) .finish-bar { bottom:auto; top:calc(66p
   .np-grid:has(.np-side.split) {
     grid-template-columns:minmax(290px,380px) minmax(0,1fr);
     gap:clamp(24px,3vw,48px);
-    align-items:stretch;
+    align-items:center;
   }
   .np-side.split {
     height:min(700px,76dvh);

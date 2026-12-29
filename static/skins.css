@@ -221,6 +221,27 @@ body.is-playing .now-playing[data-cover=vinyl] .np-arm { transform:rotate(calc(1
 .now-playing[data-view=immersive] .np-track-info { max-width:380px; }
 .now-playing[data-view=immersive] .np-media-row > * { background-color:#0008; border-radius:24px; }
 .now-playing[data-view=immersive] .np-side { background:#0009; backdrop-filter:blur(14px); }
+@media (min-width:821px) {
+  .now-playing[data-view=immersive] .np-grid { align-items:center; }
+  .now-playing[data-view=immersive] .np-side { align-self:center; }
+  .now-playing[data-view=immersive]:not(.np-video-mode) .np-art { display:none; }
+  .now-playing[data-view=immersive]:not(.np-video-mode) .np-visual { flex:0 0 auto; justify-content:center; }
+  .now-playing[data-view=immersive]:not(.np-video-mode) .np-stage {
+    height:auto;
+    justify-content:center;
+    align-self:center;
+    padding:28px 24px;
+    border-radius:var(--curve,18px);
+    background:color-mix(in srgb,#000 52%,transparent);
+    border:1px solid color-mix(in srgb,var(--border) 60%,transparent);
+    backdrop-filter:blur(18px) saturate(1.2);
+    -webkit-backdrop-filter:blur(18px) saturate(1.2);
+  }
+  .now-playing[data-view=immersive]:not(.np-video-mode) :is(.np-track-info,.np-links) {
+    text-align:center;
+    justify-content:center;
+  }
+}
 
 /* Anillo: solo portada, título y mandos. */
 .now-playing[data-view=minimal] .np-art { height:min(460px,86vw); }
