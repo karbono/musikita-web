@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { moveItem, dragHandleHTML } from "../../static/reorder.js";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -44,21 +45,23 @@ test("dragHandleHTML escapa atributos peligrosos", () => {
   assert.ok(html.includes("&#39;x&#39;"));
 });
 
-test("player.js aplica la inversa exacta de restoredIdx al deshacer moveQueueItem", () => {
-  const src = readFileSync(join(here, "..", "..", "static", "player.js"), "utf8");
-  const match = src.match(/let restoredIdx = state\.index;[\s\S]*?state\.queue\.splice\(0,/);
-  assert.ok(match, "No se encontró el bloque restoredIdx en player.js");
-  const undoIndex = new Function("state", "fromIdx", "toIdx", `
-    ${match[0].replace("state.queue.splice(0,", "")}
-    return restoredIdx;
-  `);
-
-  // [A, B, C] suena B (1). Mover A (0) al final (2) -> [B, C, A], state.index=0. Undo -> 1 (B)
-  assert.equal(undoIndex({ index: 0 }, 0, 2), 1);
-  // [A, B, C] suena B (1). Mover C (2) al inicio (0) -> [C, A, B], state.index=2. Undo -> 1 (B)
-  assert.equal(undoIndex({ index: 2 }, 2, 0), 1);
-  // [A, B, C] suena A (0). Mover A (0) al final (2) -> [B, C, A], state.index=2. Undo -> 0 (A)
-  assert.equal(undoIndex({ index: 2 }, 0, 2), 0);
-  // [A, B, C] suena C (2). Mover C (2) al inicio (0) -> [C, A, B], state.index=0. Undo -> 2 (C)
-  assert.equal(undoIndex({ index: 0 }, 2, 0), 2);
+test("undoMoveIndex calcula la inversa exacta de moveQueueItem", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mk-undo-"));
+  try {
+    writeFileSync(join(dir, "api.js"), "export const sub={};export const ytm={};export const streamUrl=()=>'';export const coverUrl=()=>'';");
+    writeFileSync(join(dir, "player.mjs"), readFileSync(join(here, "..", "..", "static", "player.js"), "utf8"));
+    const { undoMoveIndex } = await import(pathToFileURL(join(dir, "player.mjs")).href);
+    // [A, B, C] suena B (1). Mover A (0) al final (2) -> [B, C, A], state.index=0. Undo -> 1 (B)
+    assert.equal(undoMoveIndex(0, 0, 2), 1);
+    // [A, B, C] suena B (1). Mover C (2) al inicio (0) -> [C, A, B], state.index=2. Undo -> 1 (B)
+    assert.equal(undoMoveIndex(2, 2, 0), 1);
+    // [A, B, C] suena A (0). Mover A (0) al final (2) -> [B, C, A], state.index=2. Undo -> 0 (A)
+    assert.equal(undoMoveIndex(2, 0, 2), 0);
+    // [A, B, C] suena C (2). Mover C (2) al inicio (0) -> [C, A, B], state.index=0. Undo -> 2 (C)
+    assert.equal(undoMoveIndex(0, 2, 0), 2);
+    // Sin cambio cuando el movimiento no afecta al índice
+    assert.equal(undoMoveIndex(0, 1, 2), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
