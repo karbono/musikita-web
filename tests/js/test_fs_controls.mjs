@@ -92,6 +92,8 @@ test("togglePlay real: si audio.play() rechaza, state.playing vuelve a false y n
   const audio = makeEl("audio");
   audio.paused = true;
   audio.play = () => Promise.reject(new Error("autoplay blocked"));
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const prevLS = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   globalThis.document = {
     getElementById: (id) => (id === "audio-main" ? audio : null),
   };
@@ -114,6 +116,8 @@ test("togglePlay real: si audio.play() rechaza, state.playing vuelve a false y n
     assert.equal(player.state.playing, false, "state.playing debe volver a false tras el rechazo de play()");
     assert.deepEqual(states, [true, false], "debe notificar primero true y luego revertir a false");
   } finally {
+    if (prevDoc) Object.defineProperty(globalThis, "document", prevDoc); else delete globalThis.document;
+    if (prevLS) Object.defineProperty(globalThis, "localStorage", prevLS); else delete globalThis.localStorage;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -135,6 +139,10 @@ test("videoclip HUD real: no reescribe innerHTML en timeupdate ni focusin (evita
   body.append(finishBar);
 
   const docListeners = new Map();
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const prevLS = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const prevSetInterval = Object.getOwnPropertyDescriptor(globalThis, "setInterval");
+  const prevClearInterval = Object.getOwnPropertyDescriptor(globalThis, "clearInterval");
   globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   const prevNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   Object.defineProperty(globalThis, "navigator", {
@@ -214,7 +222,11 @@ test("videoclip HUD real: no reescribe innerHTML en timeupdate ni focusin (evita
     assert.equal(finishBar.parentElement, body, "finish-bar debe volver a body al salir de pantalla completa");
   } finally {
     delete globalThis.__fakePlayer;
-    if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav);
+    if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav); else delete globalThis.navigator;
+    if (prevDoc) Object.defineProperty(globalThis, "document", prevDoc); else delete globalThis.document;
+    if (prevLS) Object.defineProperty(globalThis, "localStorage", prevLS); else delete globalThis.localStorage;
+    if (prevSetInterval) Object.defineProperty(globalThis, "setInterval", prevSetInterval); else delete globalThis.setInterval;
+    if (prevClearInterval) Object.defineProperty(globalThis, "clearInterval", prevClearInterval); else delete globalThis.clearInterval;
     rmSync(dir, { recursive: true, force: true });
   }
 });
