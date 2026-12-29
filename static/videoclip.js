@@ -363,6 +363,8 @@ export function initVideoclip({ toast = () => {} } = {}) {
   const SVG_PLAY = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
   const SVG_PAUSE = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
   const SVG_EXIT_FS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
+  const SVG_VOL = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  const SVG_MUTED = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
 
   let fsBar = null;
   let fsBarTitle = null;
@@ -371,6 +373,8 @@ export function initVideoclip({ toast = () => {} } = {}) {
   let fsDur = null;
   let fsSeek = null;
   let fsPlayBtn = null;
+  let fsMuteBtn = null;
+  let fsVol = null;
   let fsHudTimer = null;
   let fsDragging = false;
 
@@ -408,8 +412,31 @@ export function initVideoclip({ toast = () => {} } = {}) {
 
     const row = document.createElement("div");
     row.className = "np-fs-row";
-    const spacer = document.createElement("span");
-    spacer.className = "np-fs-spacer";
+    const volWrap = document.createElement("div");
+    volWrap.className = "np-fs-vol";
+    fsMuteBtn = document.createElement("button");
+    fsMuteBtn.type = "button";
+    fsMuteBtn.className = "np-fs-btn";
+    fsMuteBtn.setAttribute("aria-label", "Silenciar o activar sonido");
+    fsMuteBtn.title = "Silenciar (M)";
+    fsMuteBtn.innerHTML = SVG_VOL;
+    fsMuteBtn.addEventListener("click", () => { player.toggleMute(); mostrarControlesFs(); });
+
+    fsVol = document.createElement("input");
+    fsVol.type = "range";
+    fsVol.className = "vol-range";
+    fsVol.min = "0";
+    fsVol.max = "1";
+    fsVol.step = "0.02";
+    fsVol.value = String(player.state.settings?.volume ?? 1);
+    fsVol.setAttribute("aria-label", "Volumen en pantalla completa");
+    fsVol.addEventListener("input", () => {
+      player.setVolume(fsVol.value);
+      player.syncSliderValue(fsVol);
+      mostrarControlesFs();
+    });
+    volWrap.append(fsMuteBtn, fsVol);
+
     const center = document.createElement("div");
     center.className = "np-fs-buttons";
     const prevBtn = document.createElement("button");
@@ -446,7 +473,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     exitBtn.addEventListener("click", () => {
       if (enCompleta()) document.exitFullscreen().catch(() => {});
     });
-    row.append(spacer, center, exitBtn);
+    row.append(volWrap, center, exitBtn);
 
     fsSeek.addEventListener("pointerdown", () => { fsDragging = true; clearTimeout(fsHudTimer); });
     fsSeek.addEventListener("touchstart", () => { fsDragging = true; clearTimeout(fsHudTimer); }, { passive: true });
@@ -483,6 +510,15 @@ export function initVideoclip({ toast = () => {} } = {}) {
     fsBarArtist.textContent = t?.artist || "";
     fsPlayBtn.innerHTML = st.playing ? SVG_PAUSE : SVG_PLAY;
     fsPlayBtn.setAttribute("aria-label", st.playing ? "Pausar" : "Reproducir");
+    if (fsVol && fsMuteBtn) {
+      const vol = Number(st.settings?.volume ?? audio.volume ?? 1);
+      const muted = Boolean(audio.muted || vol === 0);
+      fsVol.value = String(muted ? 0 : vol);
+      fsVol.setAttribute("aria-valuetext", `${Math.round((muted ? 0 : vol) * 100)}%`);
+      player.syncSliderValue(fsVol);
+      fsMuteBtn.innerHTML = muted ? SVG_MUTED : SVG_VOL;
+      fsMuteBtn.setAttribute("aria-label", muted ? "Activar sonido" : "Silenciar");
+    }
     if (!fsDragging) {
       const dur = Number.isFinite(audio.duration) && audio.duration > 0
         ? audio.duration
