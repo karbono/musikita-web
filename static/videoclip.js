@@ -27,6 +27,15 @@ const TEXTOS = {
 const CARGA_MAX_MS = 20000;                 // el servidor puede tardar ~10 s en preparar la URL
 const SIN_DATOS_MS = 2500;
 
+/** Tema de biblioteca (`id`) o adelanto de YouTube (`yt`), que el servidor ya sabe resolver. */
+export function consultaVideoclip(track) {
+  if (!track) return null;
+  const yt = track.yt || (String(track.id || "").startsWith("yt:") ? String(track.id).slice(3) : "");
+  if (yt && /^[A-Za-z0-9_-]{11}$/.test(yt)) return { clave: "yt:" + yt };
+  if (track.id && !String(track.id).startsWith("yt:")) return { clave: String(track.id) };
+  return null;
+}
+
 const SALTO_ESPERA_MS = 3000;
 const SALTO_ADELANTO_MAX = 3;               // segundos
 const saltos = new WeakMap();               // elemento de vídeo -> último salto
@@ -374,6 +383,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
   const SVG_LIKE_FILL = '<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
   const SVG_DISLIKE = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>';
   const SVG_LYRICS = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>';
+  const SVG_OPTS = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>';
 
   let fsBar = null;
   let fsBarTitle = null;
@@ -394,6 +404,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
   let fsLyricsCur = null;
   let fsLyricsNext = null;
   let fsLyricsOn = localStorage.getItem(PREF_FS_LYRICS) === "1";
+  let fsOpts = null;
+  let fsOptsBtn = null;
+  let fsOptsOpen = false;
   let fsLyricsTrackId = null;
   let fsLyricsLines = [];
   let fsLyricsOffset = 0;
@@ -432,8 +445,8 @@ export function initVideoclip({ toast = () => {} } = {}) {
     pintarLetraFs();
     const req = ++fsLyricsReq;
     try {
-      const params = { id: t.id, titulo: t.title || "", artista: t.artist || "", album: t.album || "" };
-      if (t.duration) params.duracion = Math.round(t.duration);
+      const params = player.paramsLetra(t);
+      if (!params) return;
       const data = await ytm.letra(params);
       if (req !== fsLyricsReq || fsLyricsTrackId !== t.id) return;
       if (data?.sincronizada && Array.isArray(data.lineas)) {
@@ -616,7 +629,23 @@ export function initVideoclip({ toast = () => {} } = {}) {
     exitBtn.addEventListener("click", () => {
       if (enCompleta()) document.exitFullscreen().catch(() => {});
     });
-    rightGroup.append(fsLikeBtn, dislikeBtn, fsLyricsBtn, exitBtn);
+    fsOptsBtn = document.createElement("button");
+    fsOptsBtn.type = "button";
+    fsOptsBtn.className = "np-fs-btn";
+    fsOptsBtn.setAttribute("aria-label", "Ajustes de vídeo");
+    fsOptsBtn.setAttribute("aria-expanded", "false");
+    fsOptsBtn.title = "Velocidad, calidad y sincronía";
+    fsOptsBtn.innerHTML = SVG_OPTS;
+    fsOptsBtn.addEventListener("click", () => {
+      fsOptsOpen = !fsOptsOpen;
+      fsOpts?.classList.toggle("open", fsOptsOpen);
+      wrap.classList.toggle("np-fs-opts-open", fsOptsOpen);
+      fsOptsBtn.classList.toggle("active", fsOptsOpen);
+      fsOptsBtn.setAttribute("aria-expanded", String(fsOptsOpen));
+      if (fsOptsOpen) pintarOpciones();
+      mostrarControlesFs();
+    });
+    rightGroup.append(fsOptsBtn, fsLikeBtn, dislikeBtn, fsLyricsBtn, exitBtn);
     row.append(volWrap, center, rightGroup);
 
     fsSeek.addEventListener("pointerdown", () => { fsDragging = true; clearTimeout(fsHudTimer); });
@@ -645,7 +674,12 @@ export function initVideoclip({ toast = () => {} } = {}) {
     fsBar.addEventListener("focusin", () => {
       if (enCompleta()) mostrarControlesFs();
     });
-    fsBar.append(meta, prog, row);
+    fsOpts = document.createElement("div");
+    fsOpts.className = "np-fs-opts";
+    fsOpts.setAttribute("role", "group");
+    fsOpts.setAttribute("aria-label", "Ajustes de reproducción y vídeo");
+    fsOpts.addEventListener("click", onOpcionClick);
+    fsBar.append(fsOpts, meta, prog, row);
     fsLyricsBox = document.createElement("div");
     fsLyricsBox.className = "np-fs-lyrics hidden";
     fsLyricsBox.setAttribute("aria-live", "polite");
@@ -663,7 +697,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     const t = st.queue?.[st.index];
     const titleTxt = t?.title || "Sin reproducción";
     if (fsBarTitle.textContent !== titleTxt) fsBarTitle.textContent = titleTxt;
-    const artistTxt = t?.artist || "";
+    const artistTxt = [t?.artist, t?.year].filter(Boolean).join(" · ");
     if (fsBarArtist.textContent !== artistTxt) fsBarArtist.textContent = artistTxt;
     const total = st.queue?.length || 0;
     const countTxt = total > 1 && st.index >= 0 ? `· ${st.index + 1} / ${total}` : "";
@@ -834,8 +868,12 @@ export function initVideoclip({ toast = () => {} } = {}) {
     }
   }
 
-  const urlInfo = (id) =>
-    `/api/videoclip?id=${encodeURIComponent(id)}&codec=${codecs[codecIdx]}&alto=${altoActual()}`;
+  const urlInfo = (clave) => {
+    const qs = String(clave).startsWith("yt:")
+      ? `yt=${encodeURIComponent(String(clave).slice(3))}`
+      : `id=${encodeURIComponent(clave)}`;
+    return `/api/videoclip?${qs}&codec=${codecs[codecIdx]}&alto=${altoActual()}`;
+  };
 
   // El servidor calcula el videoclip del tema siguiente mientras suena este: al llegar, ya está.
   const precargados = new Set();
@@ -843,7 +881,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     const st = player.state;
     if (remoto || modo !== "video" || document.hidden || limiteRed(navigator.connection) < 720) return;
     const t = st.queue?.[st.index + 1];
-    const id = t && t.id && !t.isPreview ? String(t.id) : null;
+    const id = consultaVideoclip(t)?.clave || null;
     const clave = `${id}|${codecs[codecIdx]}|${altoActual()}`;   // otro formato: se vuelve a precargar
     if (!id || precargados.has(clave)) return;
     precargados.add(clave);
@@ -899,7 +937,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
     const eraRemoto = remoto;
     remoto = Boolean(st.remote);
     const t = st.queue?.[st.index];
-    const id = t && t.id && !t.isPreview ? String(t.id) : null;
+    const id = consultaVideoclip(t)?.clave || null;
     // de mando a local con el mismo tema: en remoto no se pidió nada, hay que pedirlo ahora
     if (eraRemoto && !remoto && id === temaId && !info && modo === "video") pedir();
     cambiarTema(id);
@@ -934,6 +972,32 @@ export function initVideoclip({ toast = () => {} } = {}) {
     else wrap.requestFullscreen?.().catch(() => toast("No se pudo poner a pantalla completa"));
   });
   video.addEventListener("dblclick", () => btnCompleta?.click());
+  // Clic de ratón en el vídeo alterna pausa, como YouTube en el escritorio. En táctil,
+  // el primer toque con el HUD oculto solo lo muestra: si no, mirar los controles pararía
+  // la música. El segundo toque, ya con el HUD visible y fuera de los controles, sí pausa.
+  // El doble clic dispara dos clics y luego entra o sale de pantalla completa, así que
+  // con ratón la reproducción queda igual. Los controles paran el evento.
+  const esControlFs = (target) => Boolean(target?.closest?.(
+    ".np-fs-controls, .np-fs-opts, .finish-bar, button, a, input, label, select, textarea"));
+  let tactilSoloMuestra = false;
+  wrap.addEventListener("pointerdown", (e) => {
+    tactilSoloMuestra = Boolean(enCompleta() && e.pointerType === "touch" && !esControlFs(e.target)
+      && !wrap.classList.contains("np-fs-hud-open"));
+  }, true);
+  wrap.addEventListener("pointercancel", () => { tactilSoloMuestra = false; });
+  wrap.addEventListener("click", (e) => {
+    if (!enCompleta()) return;
+    if (e.button != null && e.button !== 0) return;
+    if (esControlFs(e.target)) return;
+    if (tactilSoloMuestra) {
+      tactilSoloMuestra = false;
+      mostrarControlesFs();
+      return;
+    }
+    tactilSoloMuestra = false;
+    player.togglePlay();
+    mostrarControlesFs();
+  });
   document.addEventListener("fullscreenchange", () => {
     const fs = enCompleta();
     acoplarFinishBar(fs);
@@ -944,6 +1008,11 @@ export function initVideoclip({ toast = () => {} } = {}) {
       clearTimeout(fsHudTimer);
       fsHudTimer = null;
       wrap.classList.remove("np-fs-hud-open");
+      fsOptsOpen = false;
+      fsOpts?.classList.remove("open");
+      wrap.classList.remove("np-fs-opts-open");
+      fsOptsBtn?.classList.remove("active");
+      fsOptsBtn?.setAttribute("aria-expanded", "false");
       if (wrap.classList.contains("np-video-waiting")) mostrarVideo(false);
     }
     tick();
@@ -1058,16 +1127,14 @@ export function initVideoclip({ toast = () => {} } = {}) {
     localStorage.setItem(PREF_VELOCIDAD, String(v));
   }
   if (VELOCIDADES.includes(velocidadGuardada)) ponerVelocidad(velocidadGuardada);
-  function pintarOpciones() {
-    if (!opciones) return;
+  function htmlOpciones() {
     const boton = (dato, valor, texto, activo, nombre) =>
       `<button type="button" data-${dato}="${valor}"${activo === null ? "" : ` aria-pressed="${activo}"`}${nombre ? ` aria-label="${nombre}"` : ""}>${texto}</button>`;
     const grupo = (titulo, contenido, clase = "np-seg", nota = "") =>
       `<section><h3>${titulo}</h3><div class="${clase}" role="group" aria-label="${titulo}">${contenido}</div>${nota}</section>`;
     const s = ajuste();
     const segundos = `${s > 0 ? "+" : ""}${s.toFixed(1).replace(".", ",")} s`;
-    opciones.innerHTML =
-      grupo("Velocidad", VELOCIDADES.map((v) => boton("velocidad", v, `${String(v).replace(".", ",")}×`, audio.defaultPlaybackRate === v)).join("")) +
+    return grupo("Velocidad", VELOCIDADES.map((v) => boton("velocidad", v, `${String(v).replace(".", ",")}×`, audio.defaultPlaybackRate === v)).join("")) +
       grupo("Calidad del vídeo", ["auto", ...CALIDADES].map((c) => boton("calidad", c, c === "auto" ? "Auto" : `${c}p`, calidad === c)).join("")) +
       (info?.estado === "ok" ? grupo("Sincronía de este vídeo",
         boton("desfase", -PASO_DESFASE, "−0,1 s", null, "Retrasar el vídeo 0,1 segundos") +
@@ -1075,8 +1142,12 @@ export function initVideoclip({ toast = () => {} } = {}) {
         boton("desfase", PASO_DESFASE, "+0,1 s", null, "Adelantar el vídeo 0,1 segundos"),
         "np-seg np-sync", `<p>Si la imagen va por detrás del sonido, pulsa +.</p>`) : "");
   }
-  opciones?.addEventListener("toggle", pintarOpciones);
-  opciones?.addEventListener("click", (e) => {
+  function pintarOpciones() {
+    const html = htmlOpciones();
+    if (opciones) opciones.innerHTML = html;
+    if (fsOpts) fsOpts.innerHTML = html;
+  }
+  function onOpcionClick(e) {
     const d = e.target.closest("button")?.dataset;
     if (!d) return;
     if (d.velocidad) ponerVelocidad(Number(d.velocidad));
@@ -1094,7 +1165,9 @@ export function initVideoclip({ toast = () => {} } = {}) {
     }
     pintarOpciones();
     tick();
-  });
+  }
+  opciones?.addEventListener("toggle", pintarOpciones);
+  opciones?.addEventListener("click", onOpcionClick);
 
   pintarBotones();
   player.refresh();             // toma el tema que ya suena (cola restaurada antes de iniciar)

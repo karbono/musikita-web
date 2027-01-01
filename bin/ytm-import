@@ -61,7 +61,8 @@ del video, que es lo que hace que Navidrome muestre la biblioteca ordenada.
 Si existe <CONFIG_DIR>/auth.json se usa como sesion autenticada (playlists privadas, "me gusta",
 feed). Sin el, solo se puede con material publico.
 """
-import atexit, contextlib, csv, errno, fcntl, json, math, os, random, re, shutil, subprocess, sys, tempfile, time, unicodedata, urllib.parse, urllib.request
+import atexit, contextlib, csv, errno, fcntl, json, math, os, random, re, shutil, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 _REPO_DIR = str(Path(__file__).resolve().parent.parent)
@@ -118,6 +119,47 @@ except OSError:
 NUEVOS = []   # temas bajados de verdad en esta ejecucion, para "tema"/"album" avisa por Telegram
 FALLOS = []   # temas que fallaron tras los reintentos de yt-dlp
 INTENTOS = 0  # cuantos temas se intentaron bajar de verdad (sin contar los "ya estaba")
+
+def _leer_hilos_env():
+    try:
+        return max(1, min(8, int(os.environ.get("YTM_HILOS", "2"))))
+    except ValueError:
+        return 2
+
+HILOS = _leer_hilos_env()
+YTM_RAPIDO = os.environ.get("YTM_RAPIDO", "0").strip().lower() in ("1", "true", "yes", "si", "on")
+_INDEX_LOCK = threading.Lock()
+_ATV_LOCK = threading.Lock()
+_GEMELOS_LOCK = threading.Lock()
+_CONTADORES_LOCK = threading.Lock()
+_PRINT_LOCK = threading.Lock()
+_YDL_LOCAL = threading.local()
+_SUBPROCESS_RUN_ORIG = subprocess.run
+
+@contextlib.contextmanager
+def _contexto_sin_sb(activo):
+    prev = getattr(_YDL_LOCAL, "sin_sb", False)
+    _YDL_LOCAL.sin_sb = bool(activo)
+    try:
+        yield
+    finally:
+        _YDL_LOCAL.sin_sb = prev
+
+def _log(*args, **kwargs):
+    with _PRINT_LOCK:
+        print(*args, **kwargs)
+
+def staging_dir():
+    """Directorio temporal en el mismo filesystem que MUSIC para evitar EXDEV y pasar por NFS."""
+    try:
+        if MUSIC.exists() and STAGING.exists():
+            if os.stat(MUSIC).st_dev != os.stat(STAGING).st_dev:
+                local = MUSIC / ".ytm-staging"
+                local.mkdir(parents=True, exist_ok=True)
+                return local
+    except OSError:
+        pass
+    return STAGING
 
 # margen para no alarmar por un tropiezo suelto (geoblock, video borrado, etc.):
 # solo se avisa si fallan 3 o mas, o si TODO lo intentado fallo (sesion/red rota)
@@ -470,22 +512,26 @@ ATV_LLAMADAS = 0              # peticiones a la API de la resolucion (el modo `a
 
 def _atv_cache():
     global _ATV_MEM
-    if _ATV_MEM is None:
-        try:
-            datos = json.loads(ATV_CACHE.read_text())
-            _ATV_MEM = datos if isinstance(datos, dict) else {}
-        except (OSError, ValueError):
-            _ATV_MEM = {}
-    return _ATV_MEM
+    with _ATV_LOCK:
+        if _ATV_MEM is None:
+            try:
+                datos = json.loads(ATV_CACHE.read_text())
+                _ATV_MEM = datos if isinstance(datos, dict) else {}
+            except (OSError, ValueError):
+                _ATV_MEM = {}
+        return _ATV_MEM
 
 
 def _atv_guardar():
-    try:
-        tmp = ATV_CACHE.with_name(f"{ATV_CACHE.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(_atv_cache(), ensure_ascii=False))
-        tmp.replace(ATV_CACHE)
-    except OSError:
-        pass
+    with _ATV_LOCK:
+        if _ATV_MEM is None:
+            return
+        try:
+            tmp = ATV_CACHE.with_name(f"{ATV_CACHE.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(_ATV_MEM, ensure_ascii=False))
+            tmp.replace(ATV_CACHE)
+        except OSError:
+            pass
 
 
 def _segundos_texto(texto):
@@ -571,14 +617,16 @@ def clasificar_atv(api, t, toleran_error=False):
     global ATV_LLAMADAS
     vid = t["id"]
     cache = _atv_cache()
-    c = cache.get(vid)
+    with _ATV_LOCK:
+        c = cache.get(vid)
     if c and (c.get("tipo") != "ERROR" or toleran_error):
         ttl = ATV_TTL_SI if (c.get("atv") or c.get("tipo") == ATV) else ATV_TTL_NO
         if c.get("tipo") == "ERROR":
             ttl = ATV_TTL_ERROR
         if time.time() - c.get("ts", 0) < ttl:
             return c
-    ATV_LLAMADAS += 1
+    with _ATV_LOCK:
+        ATV_LLAMADAS += 1
     wp = api.get_watch_playlist(videoId=vid, limit=1) or {}
     # solo vale la entrada del propio videoId: la cola puede abrir con otra pista y su tipo/counterpart
     # no son los de `vid`
@@ -589,7 +637,8 @@ def clasificar_atv(api, t, toleran_error=False):
     if not tr or not tr.get("videoType"):
         # respuesta valida pero sin tipo (video retirado o sin datos): definitivo, se cachea
         res = {"tipo": "DESCONOCIDO", "atv": None, "via": "", "ts": time.time()}
-        cache[vid] = res
+        with _ATV_LOCK:
+            cache[vid] = res
         _atv_guardar()
         return res
     res = {"tipo": tr["videoType"], "atv": None, "via": "", "ts": time.time()}
@@ -603,7 +652,8 @@ def clasificar_atv(api, t, toleran_error=False):
             atv = _buscar_atv(api, ficha["titulo"] or t.get("titulo"), arts, ficha["duracion"] or t.get("duracion"))
             if atv and atv["id"] != vid:
                 res["atv"], res["via"] = atv, "busqueda"
-    cache[vid] = res
+    with _ATV_LOCK:
+        cache[vid] = res
     _atv_guardar()
     return res
 
@@ -643,12 +693,13 @@ def _con_ficha_atv(t, atv):
 def _apuntar_ids(ids, ruta, mapa):
     """Todos los videoId (videoclip y pista del disco) apuntan al fichero; el ULTIMO manda donde
     el indice se lee "la ultima linea gana" (letras): ahi tiene que quedar el de la pista del disco."""
-    nuevo = False
-    for vid in dict.fromkeys(ids):
-        if vid and (nuevo or mapa.get(vid) != str(ruta)):
-            apuntar(vid, str(ruta))
-            mapa[vid] = str(ruta)
-            nuevo = True      # lo que venga despues se vuelve a apuntar: conserva el orden
+    with _INDEX_LOCK:
+        nuevo = False
+        for vid in dict.fromkeys(ids):
+            if vid and (nuevo or mapa.get(vid) != str(ruta)):
+                apuntar(vid, str(ruta))
+                mapa[vid] = str(ruta)
+                nuevo = True      # lo que venga despues se vuelve a apuntar: conserva el orden
 
 
 def _destino_libre(base, ext, origen=None, sufijo=None):
@@ -737,6 +788,23 @@ def _es_sin_formato(texto):
     return "requested format is not available" in (texto or "").lower()
 
 
+_ERR_PERM_MARKERS = (
+    "video unavailable",
+    "this video is not available",
+    "this video is no longer available",
+    "private video",
+    "has been removed",
+    "blocked due to",
+    "account associated with this video has been terminated",
+    "not available in your country",
+)
+
+
+def _es_error_permanente(texto):
+    t = (texto or "").lower()
+    return any(m in t for m in _ERR_PERM_MARKERS)
+
+
 def _cookies_dl_disponible():
     try:
         return COOKIES_DL.is_file() and COOKIES_DL.stat().st_size > 0
@@ -783,20 +851,25 @@ def _cookies_dl_temporal():
         Path(tmp_path).unlink(missing_ok=True)
 
 
-def _cmd_ytdlp(vid, *, cookie_path=None, formato=None, stem=None):
+def _cmd_ytdlp(vid, *, cookie_path=None, formato=None, stem=None, sin_sb=False):
     cmd = [YTDLP, f"https://music.youtube.com/watch?v={vid}", "--no-mark-watched"]
     if cookie_path is not None:
         cmd.extend(["--cookies", str(cookie_path)])
     if formato:
         cmd.extend(["-f", formato])
-    salida = f"{STAGING / (stem or f'{vid}.{os.getpid()}')}.%(ext)s"
+    stg = staging_dir()
+    salida = f"{stg / (stem or f'{vid}.{os.getpid()}')}.%(ext)s"
     cmd.extend([
         "--extract-audio", "--audio-format", "best", "--audio-quality", "0",
         "--embed-thumbnail", "--no-progress", "-q", "--no-warnings",
         "--retries", "5", "--fragment-retries", "5", "--no-overwrites",
+        "--cache-dir", str(STATE / "ytdlp-cache"),
+    ])
+    if not sin_sb:
         # recorta intros/outros habladas de videoclips (categoria music_offtopic de
         # SponsorBlock); si la API no responde yt-dlp sigue y baja el tema entero
-        "--sponsorblock-remove", "music_offtopic",
+        cmd.extend(["--sponsorblock-remove", "music_offtopic"])
+    cmd.extend([
         "--print", "after_move:filepath",
         "-o", salida,
     ])
@@ -813,15 +886,116 @@ def _ultimo_error(res):
 
 
 def _limpiar_parciales_staging(stem):
-    for p in STAGING.glob(f"{stem}.*"):
+    for d in {STAGING, staging_dir()}:
         try:
-            p.unlink(missing_ok=True)
+            for p in d.glob(f"{stem}.*"):
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
         except OSError:
             pass
 
 
-def _ejecutar_ytdlp(vid, *, cookie_path=None, formato=None, stem=None):
-    cmd = _cmd_ytdlp(vid, cookie_path=cookie_path, formato=formato, stem=stem)
+def _obtener_ydl(formato=None, sin_sb=False):
+    """Instancia yt_dlp.YoutubeDL reutilizable por hilo: evita re-importar yt_dlp y bajar player.js en cada tema."""
+    import yt_dlp
+    clave = (formato or "", bool(sin_sb))
+    pool = getattr(_YDL_LOCAL, "pool", None)
+    if pool is None:
+        pool = {}
+        _YDL_LOCAL.pool = pool
+    ydl = pool.get(clave)
+    if ydl is not None:
+        return ydl
+    cache_dir = STATE / "ytdlp-cache"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    pps = []
+    if not sin_sb:
+        pps.append({
+            "key": "SponsorBlock",
+            "api": "https://sponsor.ajay.app",
+            "categories": {"music_offtopic"},
+            "when": "after_filter",
+        })
+    pps.append({"key": "FFmpegExtractAudio", "preferredcodec": "best", "preferredquality": "0"})
+    if not sin_sb:
+        pps.append({"key": "ModifyChapters", "remove_sponsor_segments": {"music_offtopic"}})
+    pps.append({"key": "EmbedThumbnail"})
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "noplaylist": True,
+        "retries": 5,
+        "fragment_retries": 5,
+        "overwrites": False,
+        "cachedir": str(cache_dir),
+        "format": formato or "bestaudio/best",
+        "writethumbnail": True,
+        "postprocessors": pps,
+        "outtmpl": {"default": str(staging_dir() / "%(id)s.%(ext)s")},
+        "logger": _YdlSilentLogger(),
+    }
+    ydl = yt_dlp.YoutubeDL(opts)
+    pool[clave] = ydl
+    return ydl
+
+
+class _YdlSilentLogger:
+    def debug(self, msg):
+        pass
+    def info(self, msg):
+        pass
+    def warning(self, msg):
+        pass
+    def error(self, msg):
+        pass
+
+
+def _ejecutar_ytdlp_inproc(vid, *, formato=None, stem=None, sin_sb=False):
+    stg = staging_dir()
+    stem = stem or f"{vid}.{os.getpid()}"
+    try:
+        ydl = _obtener_ydl(formato=formato, sin_sb=sin_sb)
+    except ImportError:
+        return None, "__NO_YTDLP__"
+    ydl.params["outtmpl"] = {"default": f"{stg / stem}.%(ext)s"}
+    try:
+        info = ydl.extract_info(f"https://music.youtube.com/watch?v={vid}", download=True)
+        fp = ""
+        if isinstance(info, dict):
+            reqs = info.get("requested_downloads") or []
+            if reqs and isinstance(reqs[0], dict):
+                fp = reqs[0].get("filepath") or ""
+            if not fp:
+                fp = info.get("filepath") or ""
+        if fp and Path(fp).exists() and Path(fp).suffix.lower() in AUDIO:
+            return Path(fp), ""
+        for p in sorted(stg.glob(f"{stem}.*")):
+            if p.is_file() and p.suffix.lower() in AUDIO:
+                return p, ""
+        return None, "no se encontro el audio descargado"
+    except Exception as exc:
+        msg = str(exc).strip().splitlines()
+        return None, (msg[-1] if msg else "error yt-dlp")[:160]
+
+
+def _ejecutar_ytdlp(vid, *, cookie_path=None, formato=None, stem=None, sin_sb=None):
+    if sin_sb is None:
+        sin_sb = bool(getattr(_YDL_LOCAL, "sin_sb", False))
+    if (
+        cookie_path is None
+        and os.environ.get("YTM_YTDLP_SUBPROC") != "1"
+        and subprocess.run is _SUBPROCESS_RUN_ORIG
+    ):
+        ruta, motivo = _ejecutar_ytdlp_inproc(vid, formato=formato, stem=stem, sin_sb=sin_sb)
+        if ruta is not None or motivo != "__NO_YTDLP__":
+            return ruta, motivo
+    cmd = _cmd_ytdlp(vid, cookie_path=cookie_path, formato=formato, stem=stem, sin_sb=sin_sb)
     res = subprocess.run(cmd, capture_output=True, text=True)
     stdout = (getattr(res, "stdout", None) or "").strip()
     temporal = stdout.splitlines()[-1] if stdout else ""
@@ -830,14 +1004,16 @@ def _ejecutar_ytdlp(vid, *, cookie_path=None, formato=None, stem=None):
     return None, _ultimo_error(res)
 
 
-def _descargar(vid, *, solo_premium=False, formato=None):
+def _descargar(vid, *, solo_premium=False, formato=None, sin_sb=None):
     """yt-dlp del audio de `vid` a STAGING -> (ruta temporal, "") o (None, motivo).
 
     Si existe COOKIES_DL, usa una copia temporal 0600 en /tmp con --no-mark-watched y
     prioriza formatos Premium (774/141). Con solo_premium=False hace fallback anonimo
     si la sesion falla; con solo_premium=True nunca cae a anonimo."""
-    stem_prem = f"{vid}.{os.getpid()}.prem"
-    stem_anon = f"{vid}.{os.getpid()}.anon"
+    es_hilo = threading.current_thread() is not threading.main_thread()
+    suf_hilo = f".{threading.get_ident()}" if es_hilo else ""
+    stem_prem = f"{vid}.{os.getpid()}{suf_hilo}.prem"
+    stem_anon = f"{vid}.{os.getpid()}{suf_hilo}.anon"
     if solo_premium:
         if not _cookies_dl_disponible():
             return None, "sin cookies-dl.txt"
@@ -847,7 +1023,7 @@ def _descargar(vid, *, solo_premium=False, formato=None):
                 if ck is None:
                     return None, "no pude preparar copia temporal de cookies-dl.txt"
                 ruta, motivo = _ejecutar_ytdlp(
-                    vid, cookie_path=ck, formato=formato or FORMATO_PREMIUM, stem=stem_prem
+                    vid, cookie_path=ck, formato=formato or FORMATO_PREMIUM, stem=stem_prem, sin_sb=sin_sb
                 )
             if ruta is not None:
                 return ruta, ""
@@ -865,7 +1041,7 @@ def _descargar(vid, *, solo_premium=False, formato=None):
                 if ck is None:
                     break
                 ruta, motivo = _ejecutar_ytdlp(
-                    vid, cookie_path=ck, formato=formato or FORMATO_PREMIUM, stem=stem_prem
+                    vid, cookie_path=ck, formato=formato or FORMATO_PREMIUM, stem=stem_prem, sin_sb=sin_sb
                 )
                 if ruta is not None:
                     return ruta, ""
@@ -874,7 +1050,7 @@ def _descargar(vid, *, solo_premium=False, formato=None):
             if intento < 1:
                 time.sleep(3)
         _limpiar_parciales_staging(stem_prem)
-        print("   (cookies-dl fallo; reintento anonimo)")
+        _log("   (cookies-dl fallo; reintento anonimo)")
         intentos_anon = 2
     else:
         intentos_anon = 3
@@ -882,9 +1058,11 @@ def _descargar(vid, *, solo_premium=False, formato=None):
     # YouTube devuelve a ratos un 403 al bajar el audio que no se repite al
     # volver a pedir el tema desde cero; los --retries de yt-dlp no lo cubren.
     for intento in range(intentos_anon):
-        ruta, motivo = _ejecutar_ytdlp(vid, stem=stem_anon)
+        ruta, motivo = _ejecutar_ytdlp(vid, stem=stem_anon, sin_sb=sin_sb)
         if ruta is not None:
             return ruta, ""
+        if _es_error_permanente(motivo):
+            break
         if intento < intentos_anon - 1:
             time.sleep(3)
     _limpiar_parciales_staging(stem_anon)
@@ -940,68 +1118,121 @@ def _importar_local(nombre):
     return __import__(nombre)
 
 
-def bajar(t, mapa, api=None):
+def bajar(t, mapa, api=None, *, diferir_post=False):
     global INTENTOS
-    ruta_vieja = mapa.get(t["id"])
+    with _INDEX_LOCK:
+        ruta_vieja = mapa.get(t["id"])
     if ruta_vieja and Path(ruta_vieja).exists():
-        print(f"   = ya estaba: {Path(ruta_vieja).name}")
+        _log(f"   = ya estaba: {Path(ruta_vieja).name}")
         return Path(ruta_vieja)
     t0 = t
     atv = resolver_atv(api, t)       # el videoId que llega puede ser el videoclip: se baja la pista del disco
     if atv:
-        ruta_atv = mapa.get(atv["id"])
+        with _INDEX_LOCK:
+            ruta_atv = mapa.get(atv["id"])
         if ruta_atv and Path(ruta_atv).exists():
-            print(f"   = ya estaba (pista del disco): {Path(ruta_atv).name}")
+            _log(f"   = ya estaba (pista del disco): {Path(ruta_atv).name}")
             _apuntar_ids([t0["id"], atv["id"]], ruta_atv, mapa)
             return Path(ruta_atv)
         t = _con_ficha_atv(t0, atv)
-        print(f"   > pista del disco {atv['id']} en lugar del videoclip {t0['id']}")
+        _log(f"   > pista del disco {atv['id']} en lugar del videoclip {t0['id']}")
     otro = gemelo(t)
     if otro is not None:
-        print(f"   = ya estaba (mismo tema, otro video): {otro.name}")
+        _log(f"   = ya estaba (mismo tema, otro video): {otro.name}")
         _apuntar_ids([t0["id"]], otro, mapa)    # de que video salio ese fichero no se sabe: el ATV no se le atribuye
         return otro
-    INTENTOS += 1
+    with _CONTADORES_LOCK:
+        INTENTOS += 1
     if api is not None:
         completar_album(api, t)
-    temporal, motivo = _descargar(t["id"])
+    es_atv = (t.get("tipo") == ATV)
+    with _contexto_sin_sb(es_atv):
+        temporal, motivo = _descargar(t["id"])
     if temporal is None and t is not t0:
-        print(f"   ! la pista del disco {t['id']} no baja ({motivo}): pruebo el videoclip")
+        _log(f"   ! la pista del disco {t['id']} no baja ({motivo}): pruebo el videoclip")
         t = t0
         otro = gemelo(t)
         if otro is not None:
-            print(f"   = ya estaba (mismo tema, otro video): {otro.name}")
+            _log(f"   = ya estaba (mismo tema, otro video): {otro.name}")
             _apuntar_ids([t0["id"]], otro, mapa)
             return otro
         if api is not None:
             completar_album(api, t)
-        temporal, motivo = _descargar(t["id"])
+        with _contexto_sin_sb(t.get("tipo") == ATV):
+            temporal, motivo = _descargar(t["id"])
     if temporal is None:
-        print(f"   ! fallo {t['id']}: {motivo}")
-        FALLOS.append(f"{t.get('titulo') or t['id']} — {motivo}")
+        _log(f"   ! fallo {t['id']}: {motivo}")
+        with _CONTADORES_LOCK:
+            FALLOS.append(f"{t.get('titulo') or t['id']} — {motivo}")
         return None
     etiquetar(temporal, t)          # etiquetar ANTES de que el fichero entre en la biblioteca
-    poner_volumen(temporal)
-    poner_letra(temporal, t)
-    tipo = t.get("tipo") or (_atv_cache().get(t["id"]) or {}).get("tipo")
-    if tipo in (OMV, UGC):
-        _red_seguridad_letra(temporal, t)
-    final = _destino_libre(destino(t), temporal.suffix, sufijo=t.get("id"))
-    try:
-        final.parent.mkdir(parents=True, exist_ok=True)
-        _mover(temporal, final)
-    except OSError as exc:          # p. ej. disco de la biblioteca lleno: falla este tema, no la tanda
-        print(f"   ! no pude mover {t['id']} a la biblioteca: {exc}")
-        FALLOS.append(f"{t.get('titulo') or t['id']} — no cabe o no se pudo mover ({exc.strerror or exc})")
-        return None
-    _apuntar_ids([t0["id"], t["id"]], final, mapa)
+    if not diferir_post:
+        poner_volumen(temporal)
+        poner_letra(temporal, t)
+        tipo = t.get("tipo") or (_atv_cache().get(t["id"]) or {}).get("tipo")
+        if tipo in (OMV, UGC):
+            _red_seguridad_letra(temporal, t)
+    with _INDEX_LOCK:
+        existente = mapa.get(t["id"])
+        if existente and Path(existente).exists():
+            existente_p = Path(existente)
+            if t0["id"] != t["id"] and mapa.get(t0["id"]) != str(existente_p):
+                apuntar(t0["id"], str(existente_p))
+                mapa[t0["id"]] = str(existente_p)
+            try:
+                Path(temporal).unlink(missing_ok=True)
+            except OSError:
+                pass
+            _log(f"   = ya estaba (resuelto en paralelo): {existente_p.name}")
+            return existente_p
+        final = _destino_libre(destino(t), temporal.suffix, sufijo=t.get("id"))
+        try:
+            final.parent.mkdir(parents=True, exist_ok=True)
+            _mover(temporal, final)
+        except OSError as exc:          # p. ej. disco de la biblioteca lleno: falla este tema, no la tanda
+            _log(f"   ! no pude mover {t['id']} a la biblioteca: {exc}")
+            with _CONTADORES_LOCK:
+                FALLOS.append(f"{t.get('titulo') or t['id']} — no cabe o no se pudo mover ({exc.strerror or exc})")
+            return None
+        nuevo = False
+        for vid in dict.fromkeys([t0["id"], t["id"]]):
+            if vid and (nuevo or mapa.get(vid) != str(final)):
+                apuntar(vid, str(final))
+                mapa[vid] = str(final)
+                nuevo = True
     if t["id"] != t0["id"]:
         _marcar_atv_hecho(final, t["id"])      # `ytm-import atv` no lo toma por un videoclip
     apuntar_gemelo(final)
-    print(f"   + {final.name}")
+    _log(f"   + {final.name}")
     quien = t.get("artista") or t.get("albumartista") or ""
-    NUEVOS.append(f"{t.get('titulo') or final.stem} — {quien}".strip(" —"))
+    with _CONTADORES_LOCK:
+        NUEVOS.append(f"{t.get('titulo') or final.stem} — {quien}".strip(" —"))
     return final
+
+
+def bajar_varios(temas, mapa, api=None, diferir_post=None):
+    """Baja varios temas respetando el orden original. En lotes grandes paraleliza descargas
+    (HILOS) y omite volumen/letras de la ruta critica si YTM_RAPIDO esta activo."""
+    if not temas:
+        return []
+    if diferir_post is None:
+        diferir_post = YTM_RAPIDO and len(temas) >= 3
+    if HILOS <= 1 or len(temas) <= 1:
+        return [bajar(t, mapa, api, diferir_post=diferir_post) for t in temas]
+    n_workers = min(HILOS, len(temas))
+    futuros_por_id = {}
+    orden = []
+    with ThreadPoolExecutor(max_workers=n_workers) as pool:
+        for t in temas:
+            vid = t.get("id")
+            if vid and vid in futuros_por_id:
+                orden.append(futuros_por_id[vid])
+                continue
+            fut = pool.submit(bajar, t, mapa, api, diferir_post=diferir_post)
+            if vid:
+                futuros_por_id[vid] = fut
+            orden.append(fut)
+        return [f.result() for f in orden]
 
 
 def etiquetar(ruta, t):
@@ -1048,8 +1279,8 @@ ESPERA_INDEXADO = 75 * 60   # margen si el usuario no puede lanzar startScan
 
 
 def configurar_cuenta(argv):
-    """Quita `--cuenta X` de argv y fija AUTH/CUENTA. Sin cuenta, todo como siempre."""
-    global AUTH, CUENTA, MUSIC, PLDIR, INDEX
+    """Quita `--cuenta X`, `--hilos N`, `--rapido`/`--completo` de argv y fija AUTH/CUENTA."""
+    global AUTH, CUENTA, MUSIC, PLDIR, INDEX, HILOS, YTM_RAPIDO
     cuenta = os.environ.get("YTM_CUENTA", "")
     resto, i = [], 0
     while i < len(argv):
@@ -1062,8 +1293,36 @@ def configurar_cuenta(argv):
             continue
         if argv[i].startswith("--cuenta="):
             cuenta = argv[i].split("=", 1)[1]
-        else:
-            resto.append(argv[i])
+            i += 1
+            continue
+        if argv[i] == "--hilos" and i + 1 >= len(argv):
+            print("!! --hilos necesita un numero")
+            sys.exit(2)
+        if argv[i] == "--hilos":
+            try:
+                HILOS = max(1, min(8, int(argv[i + 1])))
+            except ValueError:
+                print("!! --hilos necesita un numero")
+                sys.exit(2)
+            i += 2
+            continue
+        if argv[i].startswith("--hilos="):
+            try:
+                HILOS = max(1, min(8, int(argv[i].split("=", 1)[1])))
+            except ValueError:
+                print("!! --hilos necesita un numero")
+                sys.exit(2)
+            i += 1
+            continue
+        if argv[i] == "--rapido":
+            YTM_RAPIDO = True
+            i += 1
+            continue
+        if argv[i] == "--completo":
+            YTM_RAPIDO = False
+            i += 1
+            continue
+        resto.append(argv[i])
         i += 1
     if cuenta in ("", "default", "admin"):
         cuenta = ""
@@ -1519,7 +1778,7 @@ def modo_csv(api, mapa, ruta_csv, nombre):
             temas.append(t)
     print(f">> '{nombre}': {len(temas)} temas")
     antes = len(NUEVOS)
-    rutas = [bajar(t, mapa, api) for t in temas]
+    rutas = bajar_varios(temas, mapa, api)
     escribir_m3u(nombre, rutas)
     avisar_lista(nombre, len(NUEVOS) - antes)
     escribir_informe(informe)
@@ -1790,7 +2049,7 @@ def revisar_una(api, mapa, ref, completo=False, forzar_todo=False):
         nombre = datos.get("title") or sub["nombre"]
         temas = normaliza(datos.get("tracks"))
         antes = len(NUEVOS)
-        rutas = [bajar(t, mapa, api) for t in temas]
+        rutas = bajar_varios(temas, mapa, api)
         escribir_m3u(nombre, rutas)
         avisar_lista(nombre, len(NUEVOS) - antes)
         hechos = []
@@ -1898,17 +2157,18 @@ def gemelos():
     """clave -> [rutas] de lo que ya esta en la biblioteca, sacado del propio indice: el
     artista es la carpeta (primer nombre) y el titulo el nombre de fichero sin numero."""
     global _GEMELOS
-    if _GEMELOS is None:
-        _GEMELOS = {}
-        for ruta in set(indice().values()):
-            p = Path(ruta)
-            raiz = raiz_de(p)
-            if raiz is None:
-                continue
-            artista = p.relative_to(raiz).parts[0]
-            titulo = re.sub(r"^\d+ - ", "", p.stem)
-            _GEMELOS.setdefault(clave_tema(titulo, artista), []).append(ruta)
-    return _GEMELOS
+    with _GEMELOS_LOCK:
+        if _GEMELOS is None:
+            _GEMELOS = {}
+            for ruta in set(indice().values()):
+                p = Path(ruta)
+                raiz = raiz_de(p)
+                if raiz is None:
+                    continue
+                artista = p.relative_to(raiz).parts[0]
+                titulo = re.sub(r"^\d+ - ", "", p.stem)
+                _GEMELOS.setdefault(clave_tema(titulo, artista), []).append(ruta)
+        return _GEMELOS
 
 
 def duracion(ruta):
@@ -1922,7 +2182,11 @@ def gemelo(t):
     """Fichero ya bajado que es el mismo tema que `t` (otro videoId), o None."""
     if not t.get("titulo"):
         return None
-    for ruta in gemelos().get(clave_tema(t["titulo"], t.get("artista") or t.get("albumartista")), []):
+    clave = clave_tema(t["titulo"], t.get("artista") or t.get("albumartista"))
+    g = gemelos()
+    with _GEMELOS_LOCK:
+        candidatos = list(g.get(clave, []))
+    for ruta in candidatos:
         if not Path(ruta).exists():
             continue
         d1, d2 = t.get("duracion"), duracion(ruta)
@@ -1939,9 +2203,11 @@ def apuntar_gemelo(ruta):
         return
     artista = p.relative_to(raiz).parts[0]
     clave = clave_tema(re.sub(r"^\d+ - ", "", p.stem), artista)
-    lista = gemelos().setdefault(clave, [])
-    if str(p) not in lista:
-        lista.append(str(p))
+    g = gemelos()
+    with _GEMELOS_LOCK:
+        lista = g.setdefault(clave, [])
+        if str(p) not in lista:
+            lista.append(str(p))
 
 
 def reapuntar_indice(cambios):
@@ -3543,7 +3809,7 @@ def main():
         temas = normaliza(tracks)
         print(f">> '{nombre}': {len(temas)} temas")
         antes = len(NUEVOS)
-        rutas = [bajar(t, mapa, api) for t in temas]
+        rutas = bajar_varios(temas, mapa, api)
         escribir_m3u(nombre, rutas)
         if CUENTA and modo == "megusta":
             ESTRELLAS.extend(r for r in rutas if r)
@@ -3561,7 +3827,7 @@ def main():
             nombre = f"Radio: {sem['titulo']}"
             print(f">> '{nombre}': {len(temas)} temas")
             antes = len(NUEVOS)
-            rutas = [bajar(t, mapa, api) for t in temas]
+            rutas = bajar_varios(temas, mapa, api)
             escribir_m3u(nombre, rutas)
             avisar_lista(nombre, len(NUEVOS) - antes)
         return
@@ -3600,7 +3866,7 @@ def main():
                 continue
             temas = normaliza(datos.get("tracks"))
             antes = len(NUEVOS)
-            rutas = [bajar(t, mapa, api) for t in temas]
+            rutas = bajar_varios(temas, mapa, api)
             escribir_m3u(titulo, rutas)
             avisar_lista(titulo, len(NUEVOS) - antes)
         return
@@ -3616,7 +3882,7 @@ def main():
             return
         print(f">> '{nombre}': {len(temas)} temas")
         antes = len(NUEVOS)
-        rutas = [bajar(t, mapa, api) for t in temas]
+        rutas = bajar_varios(temas, mapa, api)
         escribir_m3u(nombre, rutas)
         avisar_lista(nombre, len(NUEVOS) - antes)
         escribir_informe({"nombre": nombre, "encontrados": [f"{t['titulo']} — {t['artista']}".strip(" —") for t in temas],

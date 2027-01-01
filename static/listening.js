@@ -210,7 +210,7 @@ function prefetch() {
     if (audio.paused || !Number.isFinite(audio.duration) || audio.duration - audio.currentTime > 22 || !allowed()) return;
     const { queue, index } = player.state;
     const track = queue[index+1];
-    if (!track?.id || track.id === nextId) return;
+    if (!track?.id || track.yt || String(track.id).startsWith("yt:") || track.id === nextId) return;
     reset();
     nextId = track.id;
     loading = new AbortController();

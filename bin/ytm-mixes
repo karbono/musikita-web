@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Rehace las playlists "Mix: ..." de la biblioteca principal.
+
+  ytm-mixes [--max N] [--crear]
+
+Las reglas por genero a secas mezclaban todas las bibliotecas que ve el dueño y
+se fiaban del tag GENRE, que es por artista. Aqui cada mix lista sus temas: solo
+de la biblioteca principal, con el genero de cada tema (titulo, iTunes ES y, si
+no hay, el tag) y pocos temas por artista. Sin --crear solo actualiza los .nsp
+que ya existen. --max: consultas nuevas a iTunes por ejecucion.
+"""
+import argparse
+import collections
+import datetime
+import importlib.machinery
+import importlib.util
+import json
+import os
+import random
+import re
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+import requests
+
+_REPO_DIR = Path(__file__).resolve().parent.parent
+if str(_REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(_REPO_DIR))
+import config  # noqa: E402
+
+_l = importlib.machinery.SourceFileLoader("rec", str(Path(__file__).resolve().parent / "ytm-recomendar"))
+_s = importlib.util.spec_from_loader("rec", _l)
+rec = importlib.util.module_from_spec(_s)
+_l.exec_module(rec)
+
+TAMANO = 50
+POR_ARTISTA = 3
+MINIMO = 25        # con menos temas que esto se admiten mas por artista
+PAUSA = 3.2        # iTunes admite unas 20 consultas por minuto
+REINTENTO = 60 * 86400
+
+MIXES = [  # (fichero, nombre, descripcion, generos)
+    ("Mix - Pop", "Mix: Pop", "Pop, indie, folk y soul", {"pop", "indie", "folk", "soul"}),
+    ("Mix - Rock", "Mix: Rock", "Rock, punk y metal", {"rock", "punk", "metal"}),
+    ("Mix - Rap y trap", "Mix: Rap y trap", "Rap y trap", {"rap", "trap"}),
+    ("Mix - Urbano latino", "Mix: Urbano latino", "Reggaeton y afrobeats", {"reggaeton", "afrobeats"}),
+    ("Mix - Tropical", "Mix: Tropical", "Salsa, merengue, bachata y cumbia",
+     {"salsa", "merengue", "bachata", "cumbia"}),
+    ("Mix - Flamenco y rumba", "Mix: Flamenco y rumba", "Flamenco y rumba", {"flamenco"}),
+    ("Mix - Electronica", "Mix: Electrónica", "Electrónica y dance", {"electronica"}),
+    ("Mix - Tranquila", "Mix: Tranquila", "Clásica, ambiental y jazz", {"clasica", "jazz"}),
+]
+
+# Nombres de genero de iTunes ES que no estan en el diccionario de ytm-recomendar
+ITUNES = {
+    "alternativa y rock en espanol": "rock", "pop en espanol": "pop", "pop latino": "pop",
+    "urbano latino": "reggaeton", "latin rap": "rap", "salsa y tropical": "salsa",
+    "latino": "latino", "alternativa": "indie", "banda sonora": "clasica",
+    "cantautores": "folk", "clasica": "clasica",
+    "afro-house": "electronica", "afro house": "electronica",
+    "afro-beat": "afrobeats", "afro beat": "afrobeats",
+    # Tranquila es «clásica, ambiental y jazz». iTunes mete ese ambiental en electrónica.
+    "ambient": "clasica", "downtempo": "clasica",
+}
+# Cajones de sastre: si el tag del fichero concreta mas, manda el tag
+GENERICOS = {"pop", "pop en espanol", "pop latino", "latino", "musica latina",
+             "alternativa", "banda sonora"}
+
+NAVIDAD = re.compile(r"villancico|navidad|christmas|tamborilero", re.I)
+_ENTRE = r"[(\[][^)\]]*\b(?:%s)\b"
+PISTAS = [  # lo que el propio titulo dice de esa version
+    ("bachata", re.compile(_ENTRE % "bachata", re.I)),
+    ("salsa", re.compile(_ENTRE % "salsa", re.I)),
+    ("merengue", re.compile(_ENTRE % "merengue", re.I)),
+    ("cumbia", re.compile(_ENTRE % "cumbia", re.I)),
+    ("flamenco", re.compile(_ENTRE % "flamenc[ao]", re.I)),
+    ("electronica", re.compile(_ENTRE % r"(?:hard |hyper)?techno|tech house|afro house|house (?:mix|remix)", re.I)),
+]
+# Fuera de paréntesis: «HARDTECHAZO», «HYPERTECHNO», «BEST AFRO HOUSE». «Our House» no entra.
+TITULO_ELEC = re.compile(
+    r"hypertechno|hardtech|hard techno|afro house|tech house|\btechno\b", re.I)
+_ADORNOS = re.compile(
+    r"\s*[(\[](?:(?:feat|ft|with|con|prod|official|video|audio)\b|remaster|lyric)[^)\]]*[)\]]"
+    r"|\s+-\s+remaster.*$|\s+(?:feat|ft)\.\s.*$", re.I)
+
+
+def principal(artista):
+    return rec.limpiar((artista or "").split(" • ")[0])
+
+
+def _norm(texto):
+    # normalizar() deja en blanco lo que no es latino: no confundir temas distintos
+    return rec.normalizar(texto) or " ".join((texto or "").lower().split())
+
+
+def _titulo(texto):
+    return _norm(_ADORNOS.sub("", texto or ""))
+
+
+def mismo_tema(artista, titulo, item):
+    """El resultado de iTunes es ESTE tema, no otro del mismo artista ni de un homonimo."""
+    a, otro = _norm(principal(artista)), item.get("artistName") or ""
+    if not a or _titulo(titulo) != _titulo(item.get("trackName")) or not _titulo(titulo):
+        return False
+    trozos = {_norm(x) for x in re.split(r",|&| x | feat\. ", otro)}
+    return a == _norm(otro) or a in trozos
+
+
+def genero_itunes(nombre):
+    """(genero, es_generico) a partir del nombre que da iTunes."""
+    limpio = rec._sin_acentos((nombre or "").strip().lower())
+    genero = ITUNES.get(limpio) or rec.genero_de_tags([limpio])
+    return genero, limpio in GENERICOS
+
+
+def genero_final(titulo, tag, itunes):
+    """Paréntesis del título > pista suelta de electrónica > iTunes > tag del fichero.
+
+    El tag Electronic del fichero suele ser el del artista. No pisa una respuesta de
+    iTunes (aunque sea Pop). Si iTunes se consultó y no hay tema, ese tag se tira.
+    itunes is None: aún no se consultó, y se conserva el tag. «Dance» en iTunes es un
+    cajón de sastre: solo cuenta como electrónica si el fichero ya lo es. «Ambient» y
+    «Downtempo» van a Tranquila. Si el fichero ya es clásica, el «Electrónica» genérico
+    de iTunes también: es el ambiental mal etiquetado, no una pista de club.
+    """
+    for genero, patron in PISTAS:
+        if patron.search(titulo or ""):
+            return genero
+    if TITULO_ELEC.search(titulo or ""):
+        return "electronica"
+    del_tag = rec.genero_de_tags([tag or ""])
+    if itunes is None:
+        return del_tag
+    if not itunes:
+        return rec.SIN_GENERO if del_tag == "electronica" else del_tag
+    nombre = rec._sin_acentos(itunes.strip().lower())
+    if nombre == "dance":
+        return "electronica" if del_tag == "electronica" else del_tag
+    if del_tag == "clasica" and nombre in {"electronica", "electronic"}:
+        return "clasica"
+    genero, generico = genero_itunes(itunes)
+    if genero != rec.SIN_GENERO and (
+            del_tag == "electronica" or not generico or del_tag in (rec.SIN_GENERO, "latino")):
+        return genero
+    return del_tag
+
+
+def consultar_itunes(artista, titulo):
+    """Nombre del genero del tema, "" si iTunes no lo tiene; None si hay que parar."""
+    try:
+        r = requests.get("https://itunes.apple.com/search",
+                         params={"term": f"{principal(artista)} {_ADORNOS.sub('', titulo or '')}",
+                                 "entity": "song", "country": "ES", "limit": 10},
+                         headers={"User-Agent": "MusiKita/1.0"}, timeout=10)
+        r.raise_for_status()
+        resultados = r.json().get("results") or []
+    except (requests.RequestException, ValueError, AttributeError) as exc:
+        print(f"  iTunes: {exc}", file=sys.stderr)
+        return None
+    for item in resultados:
+        if mismo_tema(artista, titulo, item):
+            return item.get("primaryGenreName") or ""
+    return ""
+
+
+def generos_por_tema(con, temas, maximo, pausa=PAUSA):
+    """{clave: genero iTunes} de lo ya consultado, completando hasta `maximo` temas nuevos."""
+    con.execute("CREATE TABLE IF NOT EXISTS genero_tema(clave TEXT PRIMARY KEY, genero TEXT, ts INTEGER)")
+    ahora = int(time.time())
+    sabido = {c: g for c, g, ts in con.execute("SELECT clave, genero, ts FROM genero_tema")
+              if g or ahora - ts < REINTENTO}
+    nuevos = fallos = 0
+    for t in temas:
+        if nuevos >= maximo or fallos >= 3:
+            break
+        if t["clave"] in sabido:
+            continue
+        g = consultar_itunes(t["artista"], t["titulo"])
+        nuevos += 1
+        time.sleep(pausa)
+        if g is None:
+            fallos += 1
+            continue
+        fallos = 0
+        con.execute("INSERT OR REPLACE INTO genero_tema VALUES(?,?,?)", (t["clave"], g, ahora))
+        con.commit()
+        sabido[t["clave"]] = g
+    con.commit()
+    return sabido
+
+
+def biblioteca(nav):
+    """(id de la biblioteca principal, sus temas)."""
+    fila = nav.execute("SELECT id FROM library WHERE rtrim(path,'/')=?",
+                       (str(config.MUSIC_DIR).rstrip("/"),)).fetchone()
+    if not fila:
+        # con una sola no hay duda; con varias, mejor no mezclar a ciegas
+        filas = nav.execute("SELECT id FROM library").fetchall()
+        if len(filas) != 1:
+            print(f"aviso: ninguna biblioteca en {config.MUSIC_DIR}; no se toca nada", file=sys.stderr)
+            return None, []
+        fila = filas[0]
+    lib = fila[0]
+    temas = []
+    for ruta, artista, titulo, tags in nav.execute(
+            "SELECT path, artist, title, tags FROM media_file WHERE missing=0 AND library_id=?"
+            " ORDER BY created_at DESC", (lib,)):
+        try:
+            tag = json.loads(tags or "{}")["genre"][0]["value"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            tag = ""
+        temas.append({"ruta": ruta, "artista": artista, "titulo": titulo, "tag": tag,
+                      "clave": f"{_norm(principal(artista))}|{_titulo(titulo)}"})
+    return lib, temas
+
+
+def elegir(temas, semilla, tamano=TAMANO, por_artista=POR_ARTISTA):
+    """Muestra sin duplicados y con pocos temas por artista, repartidos por la lista."""
+    unicos = list({t["clave"]: t for t in temas}.values())
+    unicos.sort(key=lambda t: t["ruta"])
+    random.Random(semilla).shuffle(unicos)
+    elegidos, sobra, cuenta = [], [], collections.Counter()
+    for t in unicos:
+        a = _norm(principal(t["artista"]))
+        if cuenta[a] < por_artista:
+            elegidos.append(t)
+            cuenta[a] += 1
+        else:
+            sobra.append(t)
+    elegidos = elegidos[:tamano]
+    elegidos += sobra[:max(0, min(MINIMO, tamano) - len(elegidos))]
+    return elegidos
+
+
+def reglas(lib, nombre, descripcion, elegidos):
+    # una lista "any" vacia casaria con todo: la ruta "" no existe
+    rutas = [{"is": {"filepath": t["ruta"]}} for t in elegidos] or [{"is": {"filepath": ""}}]
+    return {"name": nombre, "comment": f"{descripcion}; cambia cada día",
+            "all": [{"is": {"library_id": lib}}, {"any": rutas}],
+            "sort": "random", "limit": TAMANO}
+
+
+def escribir(destino, datos):
+    tmp = destino.with_name(destino.name + ".tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, destino)
+    os.utime(destino.parent, None)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    p.add_argument("--max", type=int, default=150)
+    p.add_argument("--crear", action="store_true")
+    args = p.parse_args(argv)
+    if not config.has_navidrome_db(rec.NAVIDROME):
+        print("ytm-mixes requiere acceso local a navidrome.db.", file=sys.stderr)
+        return 0
+    carpeta = Path(config.MUSIC_DIR) / "Playlists"
+    mixes = [m for m in MIXES if args.crear or (carpeta / f"{m[0]}.nsp").is_file()]
+    if not mixes:
+        print("sin mixes que actualizar (usa --crear)")
+        return 0
+    carpeta.mkdir(exist_ok=True)
+    nav = sqlite3.connect(rec.NAVIDROME, uri=True)
+    try:
+        lib, temas = biblioteca(nav)
+    finally:
+        nav.close()
+    if not temas:
+        print("biblioteca vacia: no se toca nada", file=sys.stderr)
+        return 0
+    con = rec.abrir()
+    itunes = generos_por_tema(con, temas, args.max)
+    for t in temas:
+        t["genero"] = None if NAVIDAD.search(t["titulo"] or "") else \
+            genero_final(t["titulo"], t["tag"], itunes.get(t["clave"]))
+    hoy = datetime.date.today().isoformat()
+    for fichero, nombre, descripcion, generos in mixes:
+        pool = [t for t in temas if t["genero"] in generos]
+        elegidos = elegir(pool, f"{hoy}|{fichero}")
+        escribir(carpeta / f"{fichero}.nsp", reglas(lib, nombre, descripcion, elegidos))
+        print(f"  {nombre}: {len(elegidos)} de {len(pool)}")
+    print(f"temas con genero consultado: {sum(t['clave'] in itunes for t in temas)}/{len(temas)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
