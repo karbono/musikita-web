@@ -201,9 +201,13 @@ test("videoclip HUD real: no reescribe innerHTML en timeupdate ni focusin (evita
     const fsBar = wrap.children.find((c) => c.getAttribute("aria-label")?.includes("Controles de reproducción"));
     assert.ok(fsBar, "Debe crearse fsBar al entrar en pantalla completa");
     assert.equal(finishBar.parentElement, wrap, "finish-bar debe acoplarse dentro de wrap en pantalla completa");
-    const row = fsBar.children[2];
-    const center = row.children[1];
-    const fsPlayBtn = center.children[1];
+    const descend = (el, acc = []) => {
+      acc.push(el);
+      for (const c of el.children || []) descend(c, acc);
+      return acc;
+    };
+    const fsPlayBtn = descend(fsBar).find((el) => el.getAttribute("aria-label") === "Pausar");
+    assert.ok(fsPlayBtn, "Debe existir el botón de pausa en la barra");
 
     const writesAfterOpen = fsPlayBtn._htmlWrites;
     // Simular focusin + 10 timeupdate sin cambio de estado
@@ -216,10 +220,59 @@ test("videoclip HUD real: no reescribe innerHTML en timeupdate ni focusin (evita
     assert.equal(fakePlayer.state.playing, false);
     assert.equal(fsPlayBtn._htmlWrites, writesAfterOpen + 1, "Debe actualizar SVG exactamente 1 vez al pausar");
 
+    // Clic en el vídeo (no en la barra) alterna pausa y el HUD sigue el estado.
+    const timers = [];
+    const prevTO = globalThis.setTimeout;
+    const prevCT = globalThis.clearTimeout;
+    globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    const videoTarget = { closest: () => null };
+    const controlTarget = { closest: () => ({}) };
+    try {
+      // Con vídeo ya en pantalla el HUD sí se auto-oculta. En la carátula de espera, no.
+      wrap.classList.remove("np-video-waiting");
+      wrap.emit("click", { target: videoTarget, button: 0 });
+      assert.equal(fakePlayer.state.playing, true, "un clic en el vídeo reanuda");
+      assert.ok(wrap.classList.contains("np-fs-hud-open"), "al reanudar el HUD se muestra");
+      const hide = timers.filter((t) => t.ms === 3000).at(-1);
+      assert.ok(hide, "al reanudar se programa el auto-ocultado");
+      hide.fn();
+      assert.equal(wrap.classList.contains("np-fs-hud-open"), false, "el HUD se oculta solo si sigue sonando");
+
+      wrap.emit("click", { target: controlTarget, button: 0 });
+      assert.equal(fakePlayer.state.playing, true, "un clic en un control no alterna");
+      wrap.emit("click", { target: videoTarget, button: 2 });
+      assert.equal(fakePlayer.state.playing, true, "el botón secundario no alterna");
+
+      const antes = timers.length;
+      wrap.emit("click", { target: videoTarget, button: 0 });
+      assert.equal(fakePlayer.state.playing, false, "otro clic en el vídeo pausa");
+      assert.ok(wrap.classList.contains("np-fs-hud-open"), "al pausar el HUD se queda visible");
+      assert.equal(timers.length, antes, "al pausar no se programa el auto-ocultado");
+
+      wrap.emit("click", { target: videoTarget, button: 0 });
+      assert.equal(fakePlayer.state.playing, true, "el clic de ratón reanuda para probar el toque");
+      timers.filter((t) => t.ms === 3000).at(-1).fn();
+      assert.equal(wrap.classList.contains("np-fs-hud-open"), false);
+      wrap.emit("pointerdown", { pointerType: "touch", target: videoTarget });
+      wrap.emit("click", { target: videoTarget, button: 0 });
+      assert.equal(fakePlayer.state.playing, true, "el primer toque con el HUD oculto no pausa");
+      assert.ok(wrap.classList.contains("np-fs-hud-open"), "ese toque abre el HUD");
+      wrap.emit("pointerdown", { pointerType: "touch", target: videoTarget });
+      wrap.emit("click", { target: videoTarget, button: 0 });
+      assert.equal(fakePlayer.state.playing, false, "con el HUD visible el toque en el vídeo pausa");
+    } finally {
+      globalThis.setTimeout = prevTO;
+      globalThis.clearTimeout = prevCT;
+    }
+
     // Salir de fullscreen restaura finish-bar a su padre original
     globalThis.document.fullscreenElement = null;
     for (const fn of docListeners.get("fullscreenchange") || []) fn();
     assert.equal(finishBar.parentElement, body, "finish-bar debe volver a body al salir de pantalla completa");
+    const fuera = fakePlayer.state.playing;
+    wrap.emit("click", { target: { closest: () => null }, button: 0 });
+    assert.equal(fakePlayer.state.playing, fuera, "fuera de pantalla completa el clic no alterna");
   } finally {
     delete globalThis.__fakePlayer;
     if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav); else delete globalThis.navigator;

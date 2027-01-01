@@ -972,6 +972,32 @@ export function initVideoclip({ toast = () => {} } = {}) {
     else wrap.requestFullscreen?.().catch(() => toast("No se pudo poner a pantalla completa"));
   });
   video.addEventListener("dblclick", () => btnCompleta?.click());
+  // Clic de ratón en el vídeo alterna pausa, como YouTube en el escritorio. En táctil,
+  // el primer toque con el HUD oculto solo lo muestra: si no, mirar los controles pararía
+  // la música. El segundo toque, ya con el HUD visible y fuera de los controles, sí pausa.
+  // El doble clic dispara dos clics y luego entra o sale de pantalla completa, así que
+  // con ratón la reproducción queda igual. Los controles paran el evento.
+  const esControlFs = (target) => Boolean(target?.closest?.(
+    ".np-fs-controls, .np-fs-opts, .finish-bar, button, a, input, label, select, textarea"));
+  let tactilSoloMuestra = false;
+  wrap.addEventListener("pointerdown", (e) => {
+    tactilSoloMuestra = Boolean(enCompleta() && e.pointerType === "touch" && !esControlFs(e.target)
+      && !wrap.classList.contains("np-fs-hud-open"));
+  }, true);
+  wrap.addEventListener("pointercancel", () => { tactilSoloMuestra = false; });
+  wrap.addEventListener("click", (e) => {
+    if (!enCompleta()) return;
+    if (e.button != null && e.button !== 0) return;
+    if (esControlFs(e.target)) return;
+    if (tactilSoloMuestra) {
+      tactilSoloMuestra = false;
+      mostrarControlesFs();
+      return;
+    }
+    tactilSoloMuestra = false;
+    player.togglePlay();
+    mostrarControlesFs();
+  });
   document.addEventListener("fullscreenchange", () => {
     const fs = enCompleta();
     acoplarFinishBar(fs);

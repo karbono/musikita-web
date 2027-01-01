@@ -175,7 +175,7 @@ export async function subsonic(endpoint, extra = {}, signal) {
 }
 
 export function coverUrl(coverId, size = 300) {
-  if (!coverId) return "/static/icon.svg";
+  if (!coverId || String(coverId).startsWith("yt:")) return "/static/icon.svg";
   if (String(coverId).startsWith("http")) return coverId;
   try {
     return subsonicUrl("getCoverArt", { id: coverId, size });

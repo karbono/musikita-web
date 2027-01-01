@@ -127,6 +127,8 @@ let scrobbledNow = false;
 let scrobbledSubmit = false;
 let radioRunId = 0;
 let adelantoOp = 0;   // un play o una radio más nuevos invalidan la búsqueda anterior
+export function invalidarAdelanto() { return ++adelantoOp; }
+export function adelantoSigue(op) { return op === adelantoOp; }
 
 // --- Musiquita Connect: modo mando ---
 let remote = null;   // null o interfaz de sync.js; con ella los controles mandan ordenes al otro dispositivo
@@ -409,7 +411,8 @@ async function autoSaveRadio() {
   // Si la radio continúa otra cola, la lista empieza donde empieza la radio.
   const songs = () => {
     const ids = state.queue.map(t => t.id);
-    return ids.slice(Math.max(0, ids.lastIndexOf(state.radioSeed?.id)));
+    const desde = Math.max(0, ids.lastIndexOf(state.radioSeed?.id));
+    return ids.slice(desde).filter(id => id && !String(id).startsWith("yt:"));
   };
   if (!state.radioList && (!current || current.id === state.radioSeed?.id)) return;
   if (state.radioList?.failed) return;
@@ -419,6 +422,7 @@ async function autoSaveRadio() {
     if (!state.radioList) {
       const now = new Date();
       const ids = songs();
+      if (!ids.length) return;
       const name = `Radio: ${state.radioSeed?.title || current.title} · ${now.getDate()}/${now.getMonth() + 1}`;
       const list = (await sub.createPlaylist(name, ids))?.playlist?.id;
       if (runId !== radioRunId) return;
@@ -507,7 +511,7 @@ function playIndex(idx, { passive = false, posicion = 0 } = {}) {
   scrobbledNow = false;
   scrobbledSubmit = false;
   if (audio) {
-    audio.src = hooks.nextSource?.(track.id) || urlDelTema(track);
+    audio.src = (track.yt ? null : hooks.nextSource?.(track.id)) || urlDelTema(track);
     audio.volume = state.muted ? 0 : (state.settings.volume ?? 1);
     audio.muted = state.muted;
     if (posicion > 1) {
@@ -1058,10 +1062,13 @@ export async function toggleLikeCurrent() {
   if (!track) return;
   const liked = Boolean(track.starred) || getTrackGusto(track) === "like";
   const nextGusto = liked ? "nada" : "like";
+  const deBiblioteca = track.id && !track.yt && !String(track.id).startsWith("yt:");
   try {
-    if (liked) await sub.unstar(track.id, "song");
-    else await sub.star(track.id, "song");
-    track.starred = !liked;
+    if (deBiblioteca) {
+      if (liked) await sub.unstar(track.id, "song");
+      else await sub.star(track.id, "song");
+      track.starred = !liked;
+    }
     const k = `${norm(mainArtist(track.artist))}|${norm(track.title)}`;
     if (nextGusto === "nada") delete state.gustosMap[k];
     else state.gustosMap[k] = "like";
@@ -1422,9 +1429,12 @@ export async function saveRadioAsPlaylist(customName = "") {
   const name = (customName || defaultName).trim();
   if (!name) return;
   try {
-    await sub.createPlaylist(name, state.queue.map((t) => t.id));
+    const todos = state.queue.map((t) => t.id);
+    const ids = todos.filter((id) => id && !String(id).startsWith("yt:"));
+    if (!ids.length) return onToast("No hay temas de la biblioteca para guardar");
+    await sub.createPlaylist(name, ids);
     state.radioSaved = true;
-    onToast(`Playlist guardada: ${name}`);
+    onToast(ids.length < todos.length ? `Playlist guardada (sin los de YouTube): ${name}` : `Playlist guardada: ${name}`);
     notify();
   } catch (e) {
     onToast(e.message || "Error al guardar playlist");
