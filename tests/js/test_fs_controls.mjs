@@ -266,6 +266,19 @@ test("videoclip HUD real: no reescribe innerHTML en timeupdate ni focusin (evita
       globalThis.clearTimeout = prevCT;
     }
 
+    // Con el menú de ajustes abierto, un clic en el vídeo solo lo cierra.
+    const opts = descend(wrap).find((el) => el.getAttribute("aria-label") === "Ajustes de vídeo");
+    assert.ok(opts, "Debe existir el botón de ajustes");
+    opts.emit("click");
+    assert.equal(opts.getAttribute("aria-expanded"), "true");
+    const sonaba = fakePlayer.state.playing;
+    wrap.emit("click", { target: { closest: () => null }, button: 0 });
+    assert.equal(opts.getAttribute("aria-expanded"), "false", "el clic cierra el menú");
+    assert.equal(wrap.classList.contains("np-fs-opts-open"), false);
+    assert.equal(fakePlayer.state.playing, sonaba, "y no pausa");
+    wrap.emit("click", { target: { closest: () => null }, button: 0, detail: 2 });
+    assert.equal(fakePlayer.state.playing, sonaba, "tampoco el segundo clic de un doble clic");
+
     // Salir de fullscreen restaura finish-bar a su padre original
     globalThis.document.fullscreenElement = null;
     for (const fn of docListeners.get("fullscreenchange") || []) fn();

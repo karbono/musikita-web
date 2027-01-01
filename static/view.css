@@ -990,25 +990,27 @@ body #np-video-wrap:fullscreen .finish-bar {
 .np-fs-opts { display:none; }
 /* menú compacto flotante sobre los botones, como el de YouTube */
 .np-video-wrap:fullscreen .np-fs-opts.open {
-  display:flex; flex-direction:column; gap:8px; position:absolute;
+  display:flex; flex-direction:column; gap:6px; position:absolute;
   right:clamp(12px,4vw,42px); bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 66px);
   width:min(300px,calc(100% - 24px)); max-height:calc(100vh - 110px); overflow:auto;
   padding:10px; border-radius:12px; background:rgba(15,15,15,.92); color:#fff; box-shadow:0 8px 28px #000a;
 }
-.np-video-wrap:fullscreen .np-fs-opts h3 { margin:0 0 3px; font-size:.72rem; color:#c9d3e4; font-weight:600; }
+.np-video-wrap:fullscreen .np-fs-opts h3 { margin:0 0 3px; font-size:.8rem; color:#c9d3e4; font-weight:600; }
 .np-video-wrap:fullscreen .np-fs-opts .np-seg {
   display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:2px; padding:2px;
   border-radius:9px; background:rgba(255,255,255,.10);
 }
 .np-video-wrap:fullscreen .np-fs-opts .np-seg :is(button,output) {
-  display:flex; align-items:center; justify-content:center; min-height:30px; padding:0;
-  border:0; border-radius:7px; background:transparent; color:#fff; font-size:.76rem; line-height:1;
+  display:flex; align-items:center; justify-content:center; min-height:40px; padding:0;
+  border:0; border-radius:7px; background:transparent; color:#fff; font-size:.84rem; line-height:1;
   font-variant-numeric:tabular-nums; white-space:nowrap; cursor:pointer;
 }
 .np-video-wrap:fullscreen .np-fs-opts .np-seg button[aria-pressed=true] {
   background:var(--accent-dim); box-shadow:inset 0 0 0 1px var(--accent); font-weight:600; color:#fff;
 }
-.np-video-wrap:fullscreen .np-fs-opts p { margin:4px 2px 0; font-size:.68rem; color:#aab6cc; }
+.np-video-wrap:fullscreen .np-fs-opts p { margin:4px 2px 0; font-size:.75rem; color:#aab6cc; }
+/* el menú flota sobre la letra: se oculta mientras está abierto */
+.np-video-wrap.np-fs-opts-open .np-fs-lyrics { visibility:hidden; }
 .np-fs-btn:hover, .np-fs-btn:focus-visible { background:rgba(255,255,255,.24); outline-offset:2px; }
 .np-fs-btn:active { transform:scale(.94); }
 .np-fs-play { width:54px; height:54px; background:var(--accent); color:#0b101b; }
