@@ -29,6 +29,15 @@ def test_electronica_corta_y_coherente():
     assert mixes.genero_final("RHYTHM IS A DANCER HYPERTECHNO", "Electronic", "") == "electronica"
     assert mixes.genero_final("BEST AFRO HOUSE VIBE", "Afrobeats", "") == "electronica"
     assert mixes.genero_final("Our House", "Pop", "") == "pop"
+    # Ambiental con tag de clásica: Tranquila, no el mix de electrónica.
+    assert mixes.genero_final("Needed Love", "Classical", "Ambient") == "clasica"
+    assert mixes.genero_final("Night Walk", "Classical", "Downtempo") == "clasica"
+    assert mixes.genero_final("Moonlight", "Classical", "Electrónica") == "clasica"
+    assert mixes.genero_final("secrets", "Classical", "Electronic") == "clasica"
+    assert mixes.genero_final("i think i love you", "Trap", "Ambient") == "clasica"
+    assert mixes.genero_final("Weightless", "Electronic", "House") == "electronica"
+    assert mixes.genero_final("Ascend", "Classical", "House") == "electronica"
+    assert mixes.genero_final("Api", "Electronic", "Trance") == "electronica"
 
 
 def test_generico_no_pisa_un_tag_concreto():

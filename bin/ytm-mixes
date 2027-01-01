@@ -61,6 +61,8 @@ ITUNES = {
     "cantautores": "folk", "clasica": "clasica",
     "afro-house": "electronica", "afro house": "electronica",
     "afro-beat": "afrobeats", "afro beat": "afrobeats",
+    # Tranquila es «clásica, ambiental y jazz». iTunes mete ese ambiental en electrónica.
+    "ambient": "clasica", "downtempo": "clasica",
 }
 # Cajones de sastre: si el tag del fichero concreta mas, manda el tag
 GENERICOS = {"pop", "pop en espanol", "pop latino", "latino", "musica latina",
@@ -119,7 +121,9 @@ def genero_final(titulo, tag, itunes):
     El tag Electronic del fichero suele ser el del artista. No pisa una respuesta de
     iTunes (aunque sea Pop). Si iTunes se consultó y no hay tema, ese tag se tira.
     itunes is None: aún no se consultó, y se conserva el tag. «Dance» en iTunes es un
-    cajón de sastre: solo cuenta como electrónica si el fichero ya lo es.
+    cajón de sastre: solo cuenta como electrónica si el fichero ya lo es. «Ambient» y
+    «Downtempo» van a Tranquila. Si el fichero ya es clásica, el «Electrónica» genérico
+    de iTunes también: es el ambiental mal etiquetado, no una pista de club.
     """
     for genero, patron in PISTAS:
         if patron.search(titulo or ""):
@@ -131,8 +135,11 @@ def genero_final(titulo, tag, itunes):
         return del_tag
     if not itunes:
         return rec.SIN_GENERO if del_tag == "electronica" else del_tag
-    if rec._sin_acentos(itunes.strip().lower()) == "dance":
+    nombre = rec._sin_acentos(itunes.strip().lower())
+    if nombre == "dance":
         return "electronica" if del_tag == "electronica" else del_tag
+    if del_tag == "clasica" and nombre in {"electronica", "electronic"}:
+        return "clasica"
     genero, generico = genero_itunes(itunes)
     if genero != rec.SIN_GENERO and (
             del_tag == "electronica" or not generico or del_tag in (rec.SIN_GENERO, "latino")):
