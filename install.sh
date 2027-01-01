@@ -377,7 +377,7 @@ rm -f "$tmp_env"
 if prompt_yn "¿Instalar comandos ytm-* en /usr/local/bin?" "s"; then
   env_file_sq="$(sq "$ENV_FILE")"
   install_dir_sq="$(sq "$INSTALL_DIR")"
-  for tool in ytm-import ytm-recomendar ytm-escuchas ytm-generos ytm-avisos; do
+  for tool in ytm-import ytm-recomendar ytm-escuchas ytm-generos ytm-mixes ytm-avisos; do
     tmp_wrap="$(mktemp)"
     cat >"$tmp_wrap" <<EOF
 #!/bin/sh
