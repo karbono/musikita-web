@@ -477,7 +477,10 @@ function ponerPendiente(clave, dato) {
   try {
     storage.setItem(GUSTOS_PENDIENTES, JSON.stringify(todos));
     pendientesEnMemoria = null;
-  } catch { pendientesEnMemoria = todos; }
+  } catch {
+    pendientesEnMemoria = todos;
+    try { storage.removeItem(GUSTOS_PENDIENTES); } catch { /* sin almacenamiento */ }
+  }
 }
 
 // Un envío por canción a la vez: una marca vieja no puede llegar después de la nueva.
@@ -1158,7 +1161,7 @@ export async function toggleLikeCurrent() {
       // un «quitar favorita» que aún va de camino no puede llegar después
       const clave = claveGusto(track);
       const pendiente = leerPendientes()[clave];
-      if (!liked && pendiente?.quitar) ponerPendiente(clave, { ...pendiente, quitar: undefined });
+      if (!liked && pendiente) ponerPendiente(clave, null);   // manda lo último que se pulsó
       await gustosEnVuelo.get(clave)?.catch(() => {});
       if (liked) await sub.unstar(track.id, "song");
       else await sub.star(track.id, "song");
