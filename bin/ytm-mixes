@@ -5,9 +5,10 @@
 
 Las reglas por genero a secas mezclaban todas las bibliotecas que ve el dueño y
 se fiaban del tag GENRE, que es por artista. Aqui cada mix lista sus temas: solo
-de la biblioteca principal, con el genero de cada tema (titulo, iTunes ES y, si
-no hay, el tag) y pocos temas por artista. Sin --crear solo actualiza los .nsp
-que ya existen. --max: consultas nuevas a iTunes por ejecucion.
+de la biblioteca principal, con el genero de cada tema (titulo, un subgenero
+concreto de iTunes, la lista de excepciones y, si no hay, el tag) y pocos temas
+por artista. El tag Electronic, Dance o EDM no es evidencia. Sin --crear solo
+actualiza los .nsp que ya existen. --max: consultas nuevas a iTunes por ejecucion.
 """
 import argparse
 import collections
@@ -67,6 +68,10 @@ ITUNES = {
 # Cajones de sastre: si el tag del fichero concreta mas, manda el tag
 GENERICOS = {"pop", "pop en espanol", "pop latino", "latino", "musica latina",
              "alternativa", "banda sonora"}
+# Cajón: el del artista o el que iTunes pone cuando no concreta. No mete un tema
+# en Electrónica ni pisa Hip-Hop, Pop o Soul. House, techno, trance o dubstep sí.
+CAJON_ELEC = {"electronic", "electronica", "edm", "dance", "electro"}
+EXCEPCIONES_JSON = "mixes_excepciones.json"
 
 NAVIDAD = re.compile(r"villancico|navidad|christmas|tamborilero", re.I)
 _ENTRE = r"[(\[][^)\]]*\b(?:%s)\b"
@@ -99,6 +104,78 @@ def _titulo(texto):
     return _norm(_ADORNOS.sub("", texto or ""))
 
 
+def clave_tema(artista, titulo):
+    """La misma clave en la biblioteca, en iTunes y en la lista de excepciones."""
+    return f"{_norm(principal(artista))}|{_titulo(titulo)}"
+
+
+def _nombre_genero(texto):
+    return rec._sin_acentos((texto or "").strip().lower())
+
+
+def _tag_fiable(tag):
+    """Género del tag del fichero. Electronic/Dance/EDM no cuentan como evidencia."""
+    nombre = _nombre_genero(tag)
+    genero = rec.genero_de_tags([tag or ""])
+    if genero == "electronica" and nombre in CAJON_ELEC:
+        return rec.SIN_GENERO
+    return genero
+
+
+def ruta_excepciones():
+    return config.CONFIG_DIR / EXCEPCIONES_JSON
+
+
+def cargar_excepciones(ruta=None):
+    """{clave: genero} del JSON editable. Sin fichero, ninguna.
+
+    Cada tema lleva artista, titulo y genero (clave de ytm-recomendar, o «fuera»).
+    La clave es la de iTunes: artista principal | título sin adornos.
+    """
+    ruta = Path(ruta) if ruta else ruta_excepciones()
+    if not ruta.is_file():
+        return {}
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{ruta}: JSON inválido ({exc})") from exc
+    temas = datos.get("temas") if isinstance(datos, dict) else None
+    if not isinstance(temas, list):
+        raise ValueError(f"{ruta}: falta la lista 'temas'")
+    validos = set(rec.GENEROS) | {"fuera"}
+    tabla = {}
+    for i, item in enumerate(temas, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"{ruta}: el tema {i} no es un objeto")
+        artista = item.get("artista")
+        titulo = item.get("titulo")
+        genero_raw = item.get("genero")
+        if not isinstance(artista, str) or not isinstance(titulo, str) or not isinstance(genero_raw, str):
+            raise ValueError(f"{ruta}: el tema {i} necesita artista, titulo y genero como texto")
+        artista, titulo = artista.strip(), titulo.strip()
+        genero = _nombre_genero(genero_raw)
+        if not artista or not titulo or not genero:
+            raise ValueError(f"{ruta}: el tema {i} necesita artista, titulo y genero")
+        if genero not in validos:
+            raise ValueError(f"{ruta}: género desconocido {genero!r} ({artista} / {titulo})")
+        clave = clave_tema(artista, titulo)
+        if clave in tabla:
+            raise ValueError(f"{ruta}: clave repetida {clave}")
+        tabla[clave] = genero
+    return tabla
+
+
+def genero_de_tema(artista, titulo, tag, itunes, excepciones):
+    """None si no entra en ninguna mix (navidad, «fuera» o sin género)."""
+    if NAVIDAD.search(titulo or ""):
+        return None
+    clave = clave_tema(artista, titulo)
+    if clave in excepciones:
+        genero = excepciones[clave]
+        return None if genero == "fuera" else genero
+    return genero_final(titulo, tag, itunes)
+
+
 def mismo_tema(artista, titulo, item):
     """El resultado de iTunes es ESTE tema, no otro del mismo artista ni de un homonimo."""
     a, otro = _norm(principal(artista)), item.get("artistName") or ""
@@ -118,31 +195,36 @@ def genero_itunes(nombre):
 def genero_final(titulo, tag, itunes):
     """Paréntesis del título > pista suelta de electrónica > iTunes > tag del fichero.
 
-    El tag Electronic del fichero suele ser el del artista. No pisa una respuesta de
-    iTunes (aunque sea Pop). Si iTunes se consultó y no hay tema, ese tag se tira.
-    itunes is None: aún no se consultó, y se conserva el tag. «Dance» en iTunes es un
-    cajón de sastre: solo cuenta como electrónica si el fichero ya lo es. «Ambient» y
-    «Downtempo» van a Tranquila. Si el fichero ya es clásica, el «Electrónica» genérico
-    de iTunes también: es el ambiental mal etiquetado, no una pista de club.
+    Electronic/Dance/EDM, en el fichero o en iTunes, no es evidencia y no pisa un
+    tag concreto (Hip-Hop, Pop, Soul…). Un subgénero concreto (House, Trance,
+    Afro-house, Dubstep…) sí, cuando el fichero no trae otro género. «Ambient» y
+    «Downtempo» van a Tranquila. Si el fichero ya es clásica, el «Electrónica»
+    genérico de iTunes se queda en clásica; «House» no. itunes is None: aún no
+    se consultó.
     """
     for genero, patron in PISTAS:
         if patron.search(titulo or ""):
             return genero
     if TITULO_ELEC.search(titulo or ""):
         return "electronica"
-    del_tag = rec.genero_de_tags([tag or ""])
-    if itunes is None:
+    tag_genero = rec.genero_de_tags([tag or ""])
+    del_tag = _tag_fiable(tag)
+    if itunes is None or not itunes:
         return del_tag
-    if not itunes:
-        return rec.SIN_GENERO if del_tag == "electronica" else del_tag
-    nombre = rec._sin_acentos(itunes.strip().lower())
-    if nombre == "dance":
-        return "electronica" if del_tag == "electronica" else del_tag
-    if del_tag == "clasica" and nombre in {"electronica", "electronic"}:
+    nombre = _nombre_genero(itunes)
+    if tag_genero == "clasica" and nombre in {"electronica", "electronic"}:
         return "clasica"
     genero, generico = genero_itunes(itunes)
+    if genero == "electronica" and nombre in CAJON_ELEC:
+        return del_tag
+    if genero == "electronica":
+        # Subgénero concreto: vale si el fichero no dice otra cosa, o si es clásica
+        # (Ascend). No pisa rap, pop, soul ni rock.
+        if del_tag in (rec.SIN_GENERO, "latino", "clasica") or tag_genero == "electronica":
+            return "electronica"
+        return del_tag
     if genero != rec.SIN_GENERO and (
-            del_tag == "electronica" or not generico or del_tag in (rec.SIN_GENERO, "latino")):
+            tag_genero == "electronica" or not generico or del_tag in (rec.SIN_GENERO, "latino")):
         return genero
     return del_tag
 
@@ -212,7 +294,7 @@ def biblioteca(nav):
         except (ValueError, KeyError, IndexError, TypeError):
             tag = ""
         temas.append({"ruta": ruta, "artista": artista, "titulo": titulo, "tag": tag,
-                      "clave": f"{_norm(principal(artista))}|{_titulo(titulo)}"})
+                      "clave": clave_tema(artista, titulo)})
     return lib, temas
 
 
@@ -254,6 +336,11 @@ def main(argv=None):
     p.add_argument("--max", type=int, default=150)
     p.add_argument("--crear", action="store_true")
     args = p.parse_args(argv)
+    try:
+        excepciones = cargar_excepciones()
+    except (OSError, ValueError) as exc:
+        print(f"ytm-mixes: {exc}", file=sys.stderr)
+        return 1
     if not config.has_navidrome_db(rec.NAVIDROME):
         print("ytm-mixes requiere acceso local a navidrome.db.", file=sys.stderr)
         return 0
@@ -274,8 +361,8 @@ def main(argv=None):
     con = rec.abrir()
     itunes = generos_por_tema(con, temas, args.max)
     for t in temas:
-        t["genero"] = None if NAVIDAD.search(t["titulo"] or "") else \
-            genero_final(t["titulo"], t["tag"], itunes.get(t["clave"]))
+        t["genero"] = genero_de_tema(
+            t["artista"], t["titulo"], t["tag"], itunes.get(t["clave"]), excepciones)
     hoy = datetime.date.today().isoformat()
     for fichero, nombre, descripcion, generos in mixes:
         pool = [t for t in temas if t["genero"] in generos]
@@ -283,6 +370,8 @@ def main(argv=None):
         escribir(carpeta / f"{fichero}.nsp", reglas(lib, nombre, descripcion, elegidos))
         print(f"  {nombre}: {len(elegidos)} de {len(pool)}")
     print(f"temas con genero consultado: {sum(t['clave'] in itunes for t in temas)}/{len(temas)}")
+    print(f"excepciones: {len(excepciones)} ({ruta_excepciones()}), "
+          f"{sum(clave_tema(t['artista'], t['titulo']) in excepciones for t in temas)} en la biblioteca")
     return 0
 
 
