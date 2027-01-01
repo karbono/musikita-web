@@ -127,6 +127,9 @@ class TestWebRadios(unittest.TestCase):
             ids = [p['id'] for p in resp.get_json()['temas']]
             self.assertEqual(len(ids), 60)
             self.assertEqual(ids[0], 'vid_seed_001')
+            # solo la semilla va marcada, para que la app no la repita
+            marcadas = [p['id'] for p in resp.get_json()['temas'] if p.get('semilla')]
+            self.assertEqual(marcadas, ['vid_seed_001'])
 
             resp2 = client.get(
                 '/api/mezcla?video=vid_seed_001&artista=Artist+0&n=10'

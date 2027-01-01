@@ -977,9 +977,17 @@ export function initVideoclip({ toast = () => {} } = {}) {
   // la música. El segundo toque, ya con el HUD visible y fuera de los controles, sí pausa.
   // El doble clic dispara dos clics y luego entra o sale de pantalla completa, así que
   // con ratón la reproducción queda igual. Los controles paran el evento.
+  const cerrarOpcionesFs = () => {
+    fsOptsOpen = false;
+    fsOpts?.classList.remove("open");
+    wrap.classList.remove("np-fs-opts-open");
+    fsOptsBtn?.classList.remove("active");
+    fsOptsBtn?.setAttribute("aria-expanded", "false");
+  };
   const esControlFs = (target) => Boolean(target?.closest?.(
     ".np-fs-controls, .np-fs-opts, .finish-bar, button, a, input, label, select, textarea"));
   let tactilSoloMuestra = false;
+  let clicCerroMenu = false;
   wrap.addEventListener("pointerdown", (e) => {
     tactilSoloMuestra = Boolean(enCompleta() && e.pointerType === "touch" && !esControlFs(e.target)
       && !wrap.classList.contains("np-fs-hud-open"));
@@ -989,6 +997,16 @@ export function initVideoclip({ toast = () => {} } = {}) {
     if (!enCompleta()) return;
     if (e.button != null && e.button !== 0) return;
     if (esControlFs(e.target)) return;
+    // el segundo clic de un doble clic que empezó cerrando el menú tampoco pausa
+    if (clicCerroMenu && e.detail > 1) return;
+    clicCerroMenu = fsOptsOpen;
+    // como YouTube: un toque fuera del menú de ajustes solo lo cierra
+    if (fsOptsOpen) {
+      tactilSoloMuestra = false;
+      cerrarOpcionesFs();
+      mostrarControlesFs();
+      return;
+    }
     if (tactilSoloMuestra) {
       tactilSoloMuestra = false;
       mostrarControlesFs();
@@ -1008,11 +1026,7 @@ export function initVideoclip({ toast = () => {} } = {}) {
       clearTimeout(fsHudTimer);
       fsHudTimer = null;
       wrap.classList.remove("np-fs-hud-open");
-      fsOptsOpen = false;
-      fsOpts?.classList.remove("open");
-      wrap.classList.remove("np-fs-opts-open");
-      fsOptsBtn?.classList.remove("active");
-      fsOptsBtn?.setAttribute("aria-expanded", "false");
+      cerrarOpcionesFs();
       if (wrap.classList.contains("np-video-waiting")) mostrarVideo(false);
     }
     tick();

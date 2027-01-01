@@ -1585,6 +1585,8 @@ def mezcla():
             "ya": vid in ya or esta(canciones, art_t, tit_t),
         }
         if es_semilla:
+            # el cliente no puede reconocerla por el texto: YouTube la escribe a su manera
+            item["semilla"] = True
             temas.append(item)
         else:
             limite_art = 5 if (incluir_semilla and art_p and art_p == semilla_art_norm) else max_por_artista
