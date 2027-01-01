@@ -479,7 +479,12 @@ function ponerPendiente(clave, dato) {
     pendientesEnMemoria = null;
   } catch {
     pendientesEnMemoria = todos;
-    try { storage.removeItem(GUSTOS_PENDIENTES); } catch { /* sin almacenamiento */ }
+    // sin sitio: de lo que ya estaba guardado se quita solo la marca vieja de esta canción
+    try {
+      const guardados = JSON.parse(storage.getItem(GUSTOS_PENDIENTES)) || {};
+      delete guardados[clave];
+      storage.setItem(GUSTOS_PENDIENTES, JSON.stringify(guardados));
+    } catch { /* se conserva lo que había: borrarlo todo perdería las demás */ }
   }
 }
 
@@ -487,7 +492,10 @@ function ponerPendiente(clave, dato) {
 function entregarGusto(clave) {
   let envio = gustosEnVuelo.get(clave);
   if (!envio) {
-    envio = vaciarGusto(clave).finally(() => gustosEnVuelo.delete(clave));
+    // el candado evita que dos pestañas envíen a la vez la misma canción
+    const vaciar = () => vaciarGusto(clave);
+    const candados = globalThis.navigator?.locks;
+    envio = (candados ? candados.request(`musikita-gusto:${clave}`, vaciar) : vaciar()).finally(() => gustosEnVuelo.delete(clave));
     gustosEnVuelo.set(clave, envio);
   }
   return envio;
@@ -499,10 +507,15 @@ async function vaciarGusto(clave) {
     if (!dato || dato.usuario !== usuarioActual()) return;
     const sigueIgual = () => leerPendientes()[clave]?.n === dato.n;
     try {
-      // la favorita se quita antes; si falla, se reintenta todo junto
-      if (dato.quitar) await sub.unstar(dato.quitar, "song").catch((error) => {
-        // 400 / 404: no hay favorita que quitar; el gusto se manda igual
+      // la favorita se cambia antes; si falla, se reintenta todo junto
+      const fav = dato.fav || (dato.quitar && { id: dato.quitar, valor: false });
+      if (fav) await sub[fav.valor ? "star" : "unstar"](fav.id, "song").catch((error) => {
+        // 400 / 404: la canción ya no está; el gusto se manda igual
         if (error.status !== 400 && error.status !== 404) throw error;
+        if (fav.valor) {   // el alta se rechazó: no puede seguir pintada como favorita
+          state.queue.filter((t) => t.id === fav.id).forEach((t) => { t.starred = false; });
+          notify();
+        }
       });
       if (!sigueIgual()) continue;
       await ytm.gusto({ artista: dato.artista, titulo: dato.titulo, gusto: dato.gusto });
@@ -519,13 +532,18 @@ const claveGusto = (track) =>
   `${usuarioActual()}|${norm(mainArtist(track.artist))}|${norm(track.title)}`;
 
 let ultimoGusto = 0;
-function enviarGusto(track, gusto, quitar) {
+function enviarGusto(track, gusto, fav) {
   const usuario = usuarioActual();
   const clave = claveGusto(track);
   ultimoGusto = Math.max(Date.now(), ultimoGusto + 1);
-  // repetir el «no me gusta» sin red no puede olvidar la favorita que falta quitar
-  if (gusto === "dislike") quitar ??= leerPendientes()[clave]?.quitar;
-  ponerPendiente(clave, { usuario, artista: track.artist, titulo: track.title, gusto, quitar, n: ultimoGusto });
+  // lo nuevo no puede olvidar ni dejar puesta una favorita que aún va de camino
+  const previo = leerPendientes()[clave];
+  const id = previo?.fav?.id || previo?.quitar;
+  if (!fav && id) {
+    if (gusto !== "like") fav = { id, valor: false };
+    else if (previo.fav?.valor) fav = previo.fav;
+  }
+  ponerPendiente(clave, { usuario, artista: track.artist, titulo: track.title, gusto, fav, n: ultimoGusto });
   return entregarGusto(clave);
 }
 
@@ -1156,23 +1174,15 @@ export async function toggleLikeCurrent() {
   const liked = Boolean(track.starred) || getTrackGusto(track) === "like";
   const nextGusto = liked ? "nada" : "like";
   const deBiblioteca = track.id && !track.yt && !String(track.id).startsWith("yt:");
+  const fav = deBiblioteca ? { id: track.id, valor: !liked } : undefined;
+  if (fav) track.starred = fav.valor;
   try {
-    if (deBiblioteca) {
-      // un «quitar favorita» que aún va de camino no puede llegar después
-      const clave = claveGusto(track);
-      const pendiente = leerPendientes()[clave];
-      if (!liked && pendiente) ponerPendiente(clave, null);   // manda lo último que se pulsó
-      await gustosEnVuelo.get(clave)?.catch(() => {});
-      if (liked) await sub.unstar(track.id, "song");
-      else await sub.star(track.id, "song");
-      track.starred = !liked;
-    }
     const k = `${norm(mainArtist(track.artist))}|${norm(track.title)}`;
     if (nextGusto === "nada") delete state.gustosMap[k];
     else state.gustosMap[k] = "like";
     notify();
     try {
-      await enviarGusto(track, nextGusto);
+      await enviarGusto(track, nextGusto, fav);
     } catch (e) {
       if (e.status === 400 || e.status === 404) throw e;
       onToast("Guardado. Se enviará cuando haya conexión");
@@ -1192,9 +1202,9 @@ export async function dislikeCurrent() {
   onToast("No me gusta guardado");
   const deBiblioteca = track.id && !track.yt && !String(track.id).startsWith("yt:");
   // una canción con «no me gusta» no se queda como favorita
-  const quitar = track.starred && deBiblioteca ? track.id : undefined;
-  if (quitar) track.starred = false;
-  enviarGusto(track, "dislike", quitar).catch(() => {});   // no bloquea el salto
+  const fav = track.starred && deBiblioteca ? { id: track.id, valor: false } : undefined;
+  if (fav) track.starred = false;
+  enviarGusto(track, "dislike", fav).catch(() => {});   // no bloquea el salto
   if (remote) {
     remote.next();
     return;

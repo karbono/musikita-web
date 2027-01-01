@@ -164,12 +164,13 @@ export function subsonicUrl(endpoint, extra = {}) {
 
 export async function subsonic(endpoint, extra = {}, signal) {
   const res = await webFetch(subsonicUrl(endpoint, extra), { signal });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
   const data = await res.json();
   const root = data["subsonic-response"];
   if (!root || root.status !== "ok") {
     const err = root?.error?.message || "Error Subsonic";
-    throw new Error(err);
+    // 70 = no existe: no tiene sentido reintentarlo
+    throw Object.assign(new Error(err), root?.error?.code === 70 ? { status: 404 } : {});
   }
   return root;
 }

@@ -12,7 +12,7 @@ globalThis.localStorage = {
   setItem: (k, v) => mem.set(k, String(v)),
   removeItem: (k) => mem.delete(k),
 };
-const m = { enviados: [], fallos: [], quitadas: [], falloFavorita: [], user: "Ana" };
+const m = { enviados: [], fallos: [], quitadas: [], falloFavorita: [], puestas: [], pausa: null, user: "Ana" };
 globalThis.__gustos = m;
 const dir = mkdtempSync(join(tmpdir(), "gustos-"));
 writeFileSync(join(dir, "api.js"), `
@@ -20,7 +20,7 @@ const m = globalThis.__gustos;
 export const streamUrl = (id) => id;
 export const coverUrl = (id) => id;
 export const getAuth = () => ({ user: m.user });
-export const sub = { scrobble: async () => {}, unstar: async (id) => { const f = m.falloFavorita.shift(); if (f) throw f; m.quitadas.push(id); } };
+export const sub = { scrobble: async () => {}, star: async (id) => { if (m.pausa) await m.pausa; const f = m.falloFavorita.shift(); if (f) throw f; m.puestas.push(id); }, unstar: async (id) => { const f = m.falloFavorita.shift(); if (f) throw f; m.quitadas.push(id); } };
 export const ytm = {
   gustos: async () => ({}),
   gusto: async (p) => { m.enviados.push(p.gusto); const f = m.fallos.shift(); if (f) throw f; },
@@ -42,7 +42,7 @@ const marcar = async () => {
   player.state.gustosMap = {};
   await player.toggleLikeCurrent();
 };
-const reset = () => { mem.clear(); m.enviados = []; m.fallos = []; m.quitadas = []; m.falloFavorita = []; m.user = "Ana"; };
+const reset = () => { mem.clear(); m.enviados = []; m.fallos = []; m.quitadas = []; m.falloFavorita = []; m.puestas = []; m.pausa = null; m.user = "Ana"; };
 
 test("un envío correcto no deja pendientes", async () => {
   reset(); await marcar();
@@ -116,5 +116,48 @@ test("sin sitio en localStorage el gusto se envía igual", async () => {
   const guardar = localStorage.setItem;
   localStorage.setItem = () => { throw new Error("cuota"); };
   try { await marcar(); } finally { localStorage.setItem = guardar; }
+  assert.deepEqual(m.enviados, ["like"]);
+});
+
+const biblioteca = () => { player.state.queue = [{ id: "s1", artist: "A", title: "T" }]; player.state.index = 0; player.state.gustosMap = {}; };
+
+test("«no me gusta» mientras se envía un «me gusta»: gana lo último", async () => {
+  reset(); biblioteca();
+  let soltar; m.pausa = new Promise((r) => { soltar = r; });
+  const primero = player.toggleLikeCurrent();
+  await player.dislikeCurrent();
+  soltar(); await primero; await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(m.enviados, ["dislike"]);
+  assert.deepEqual(m.quitadas, ["s1"]);
+  assert.equal(player.state.queue[0].starred, false);
+  assert.deepEqual(pendientes(), {});
+});
+
+test("un «me gusta» sin red queda en cola y no se pierde", async () => {
+  reset(); biblioteca(); m.falloFavorita = [new TypeError("red")];
+  await player.toggleLikeCurrent();
+  assert.equal(Object.values(pendientes())[0].gusto, "like");
+  await player.reintentarGustos();
+  assert.deepEqual(m.puestas, ["s1"]);
+  assert.deepEqual(m.enviados, ["like"]);
+  assert.deepEqual(pendientes(), {});
+});
+
+test("quitar el «me gusta» desde YouTube mientras se marca la favorita la quita", async () => {
+  reset(); biblioteca();
+  let soltar; m.pausa = new Promise((r) => { soltar = r; });
+  const primero = player.toggleLikeCurrent();
+  player.state.queue = [{ id: "yt:1", yt: true, artist: "A", title: "T" }];
+  const segundo = player.toggleLikeCurrent();
+  soltar(); await primero; await segundo;
+  assert.deepEqual(m.enviados, ["nada"]);
+  assert.deepEqual(m.quitadas, ["s1"]);
+  assert.deepEqual(pendientes(), {});
+});
+
+test("si el servidor rechaza el alta no queda pintada como favorita", async () => {
+  reset(); biblioteca(); m.falloFavorita = [Object.assign(new Error("no"), { status: 404 })];
+  await player.toggleLikeCurrent();
+  assert.equal(player.state.queue[0].starred, false);
   assert.deepEqual(m.enviados, ["like"]);
 });
