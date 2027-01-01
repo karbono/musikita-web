@@ -230,6 +230,9 @@ class TestWebRadios(unittest.TestCase):
 
     def test_live_mixup_all_families_coherent(self):
         import config
+        import os
+        if not os.environ.get('MUSIKITA_STATE_DIR'):
+            self.skipTest('requiere el entorno de produccion (/etc/ytm/musikita.env)')
         if not config.has_navidrome_db(web.NAVIDROME) or not web.ESCUCHAS.is_file():
             self.skipTest('requiere navidrome.db y escuchas.db reales')
         client = web.app.test_client()

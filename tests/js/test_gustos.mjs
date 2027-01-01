@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const mem = new Map();
+globalThis.localStorage = {
+  getItem: (k) => mem.get(k) ?? null,
+  setItem: (k, v) => mem.set(k, String(v)),
+  removeItem: (k) => mem.delete(k),
+};
+const m = { enviados: [], fallos: [], quitadas: [], falloFavorita: [], user: "Ana" };
+globalThis.__gustos = m;
+const dir = mkdtempSync(join(tmpdir(), "gustos-"));
+writeFileSync(join(dir, "api.js"), `
+const m = globalThis.__gustos;
+export const streamUrl = (id) => id;
+export const coverUrl = (id) => id;
+export const getAuth = () => ({ user: m.user });
+export const sub = { scrobble: async () => {}, unstar: async (id) => { const f = m.falloFavorita.shift(); if (f) throw f; m.quitadas.push(id); } };
+export const ytm = {
+  gustos: async () => ({}),
+  gusto: async (p) => { m.enviados.push(p.gusto); const f = m.fallos.shift(); if (f) throw f; },
+};
+`);
+writeFileSync(join(dir, "package.json"), '{"type":"module"}');
+const src = readFileSync(join(here, "..", "..", "static", "player.js"), "utf8");
+writeFileSync(join(dir, "player.js"), src);
+for (const [, mod] of src.matchAll(/from "\.\/([\w-]+\.js)"/g)) {
+  if (mod !== "api.js") writeFileSync(join(dir, mod), readFileSync(join(here, "..", "..", "static", mod)));
+}
+const player = await import(pathToFileURL(join(dir, "player.js")).href);
+test.after(() => rmSync(dir, { recursive: true, force: true }));
+
+const pendientes = () => JSON.parse(mem.get("musikita_gustos_pendientes") || "{}");
+const marcar = async () => {
+  player.state.queue = [{ id: "yt:1", yt: true, artist: "A", title: "T" }];
+  player.state.index = 0;
+  player.state.gustosMap = {};
+  await player.toggleLikeCurrent();
+};
+const reset = () => { mem.clear(); m.enviados = []; m.fallos = []; m.quitadas = []; m.falloFavorita = []; m.user = "Ana"; };
+
+test("un envío correcto no deja pendientes", async () => {
+  reset(); await marcar();
+  assert.deepEqual(m.enviados, ["like"]);
+  assert.deepEqual(pendientes(), {});
+});
+
+test("sin red se guarda y se reintenta", async () => {
+  reset(); m.fallos = [new TypeError("red")]; await marcar();
+  assert.equal(Object.keys(pendientes()).length, 1);
+  await player.reintentarGustos();
+  assert.deepEqual(m.enviados, ["like", "like"]);
+  assert.deepEqual(pendientes(), {});
+});
+
+test("un 404 se descarta", async () => {
+  reset(); m.fallos = [Object.assign(new Error("no"), { status: 404 })]; await marcar();
+  assert.deepEqual(pendientes(), {});
+});
+
+test("no se envía con otra cuenta", async () => {
+  reset(); m.fallos = [new TypeError("red")]; await marcar();
+  m.user = "Bea"; await player.reintentarGustos();
+  assert.equal(m.enviados.length, 1);
+});
+
+test("el «no me gusta» nunca se convierte en «me gusta» si falla quitar la favorita", async () => {
+  reset(); m.falloFavorita = [new TypeError("red")];
+  player.state.queue = [{ id: "s1", artist: "A", title: "T", starred: true }];
+  player.state.index = 0;
+  await player.dislikeCurrent();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(m.enviados, []);
+  assert.equal(Object.values(pendientes())[0].gusto, "dislike");
+  await player.reintentarGustos();
+  assert.deepEqual(m.quitadas, ["s1"]);
+  assert.deepEqual(m.enviados, ["dislike"]);
+  assert.deepEqual(pendientes(), {});
+});
+
+test("una marca de hace más de 30 días se olvida", async () => {
+  reset();
+  mem.set("musikita_gustos_pendientes", JSON.stringify({ "ana|a|t": { usuario: "ana", artista: "A", titulo: "T", gusto: "like", n: 1 } }));
+  await player.reintentarGustos();
+  assert.deepEqual(m.enviados, []);
+});
