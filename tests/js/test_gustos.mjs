@@ -89,3 +89,32 @@ test("una marca de hace más de 30 días se olvida", async () => {
   await player.reintentarGustos();
   assert.deepEqual(m.enviados, []);
 });
+
+const noMeGusta = async () => {
+  player.state.index = 0;
+  await player.dislikeCurrent();
+  await new Promise((r) => setTimeout(r, 0));
+};
+const favorita = () => { player.state.queue = [{ id: "s1", artist: "A", title: "T", starred: true }]; };
+
+test("repetir el «no me gusta» sin red no olvida quitar la favorita", async () => {
+  reset(); favorita(); m.falloFavorita = [new TypeError("red"), new TypeError("red")];
+  await noMeGusta(); await noMeGusta();
+  await player.reintentarGustos();
+  assert.deepEqual(m.quitadas, ["s1"]);
+  assert.deepEqual(pendientes(), {});
+});
+
+test("si no hay favorita que quitar, el «no me gusta» llega igual", async () => {
+  reset(); favorita(); m.falloFavorita = [Object.assign(new Error("no"), { status: 404 })];
+  await noMeGusta();
+  assert.deepEqual(m.enviados, ["dislike"]);
+});
+
+test("sin sitio en localStorage el gusto se envía igual", async () => {
+  reset();
+  const guardar = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error("cuota"); };
+  try { await marcar(); } finally { localStorage.setItem = guardar; }
+  assert.deepEqual(m.enviados, ["like"]);
+});

@@ -461,9 +461,11 @@ const gustosEnVuelo = new Map();
 const GUSTO_CADUCA = 30 * 86400_000;   // una marca más vieja ya no representa nada
 const usuarioActual = () => cuenta.getAuth?.()?.user?.toLowerCase() || "";
 
+let pendientesEnMemoria = null;   // solo si localStorage no admite escribir
+
 function leerPendientes() {
   try {
-    const todos = JSON.parse(storage?.getItem(GUSTOS_PENDIENTES)) || {};
+    const todos = pendientesEnMemoria || JSON.parse(storage?.getItem(GUSTOS_PENDIENTES)) || {};
     return Object.fromEntries(Object.entries(todos).filter(([, p]) => Date.now() - p.n < GUSTO_CADUCA));
   } catch { return {}; }
 }
@@ -472,7 +474,10 @@ function ponerPendiente(clave, dato) {
   const todos = leerPendientes();
   if (dato) todos[clave] = dato;
   else delete todos[clave];
-  try { storage?.setItem(GUSTOS_PENDIENTES, JSON.stringify(todos)); } catch { /* sin espacio */ }
+  try {
+    storage.setItem(GUSTOS_PENDIENTES, JSON.stringify(todos));
+    pendientesEnMemoria = null;
+  } catch { pendientesEnMemoria = todos; }
 }
 
 // Un envío por canción a la vez: una marca vieja no puede llegar después de la nueva.
@@ -492,7 +497,10 @@ async function vaciarGusto(clave) {
     const sigueIgual = () => leerPendientes()[clave]?.n === dato.n;
     try {
       // la favorita se quita antes; si falla, se reintenta todo junto
-      if (dato.quitar) await sub.unstar(dato.quitar, "song");
+      if (dato.quitar) await sub.unstar(dato.quitar, "song").catch((error) => {
+        // 400 / 404: no hay favorita que quitar; el gusto se manda igual
+        if (error.status !== 400 && error.status !== 404) throw error;
+      });
       if (!sigueIgual()) continue;
       await ytm.gusto({ artista: dato.artista, titulo: dato.titulo, gusto: dato.gusto });
     } catch (error) {
@@ -512,6 +520,8 @@ function enviarGusto(track, gusto, quitar) {
   const usuario = usuarioActual();
   const clave = claveGusto(track);
   ultimoGusto = Math.max(Date.now(), ultimoGusto + 1);
+  // repetir el «no me gusta» sin red no puede olvidar la favorita que falta quitar
+  if (gusto === "dislike") quitar ??= leerPendientes()[clave]?.quitar;
   ponerPendiente(clave, { usuario, artista: track.artist, titulo: track.title, gusto, quitar, n: ultimoGusto });
   return entregarGusto(clave);
 }
@@ -1146,7 +1156,10 @@ export async function toggleLikeCurrent() {
   try {
     if (deBiblioteca) {
       // un «quitar favorita» que aún va de camino no puede llegar después
-      await gustosEnVuelo.get(claveGusto(track))?.catch(() => {});
+      const clave = claveGusto(track);
+      const pendiente = leerPendientes()[clave];
+      if (!liked && pendiente?.quitar) ponerPendiente(clave, { ...pendiente, quitar: undefined });
+      await gustosEnVuelo.get(clave)?.catch(() => {});
       if (liked) await sub.unstar(track.id, "song");
       else await sub.star(track.id, "song");
       track.starred = !liked;
