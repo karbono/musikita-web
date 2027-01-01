@@ -1,0 +1,28 @@
+{
+  "temas": [
+    {
+      "artista": "Narvent",
+      "titulo": "Fainted",
+      "genero": "electronica",
+      "nota": "Phonk/synthwave. iTunes solo dice Electrónica."
+    },
+    {
+      "artista": "MichaelBM",
+      "titulo": "Barranquilla",
+      "genero": "electronica",
+      "nota": "Qobuz lo cataloga como House. iTunes solo dice Dance."
+    },
+    {
+      "artista": "MAISON ROYALE",
+      "titulo": "Let Your Body Fly",
+      "genero": "electronica",
+      "nota": "Proyecto de chill house. Beatport lo lista como Electronica, sin subgénero."
+    },
+    {
+      "artista": "MELON",
+      "titulo": "L'Amour Toujours",
+      "genero": "electronica",
+      "nota": "Versión eurodance del tema de Gigi D'Agostino. iTunes solo dice Dance."
+    }
+  ]
+}

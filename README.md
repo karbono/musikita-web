@@ -193,6 +193,7 @@ Antes de publicarlo en internet:
 - **Last.fm**: define `LASTFM_API_KEY` en `musikita.env` o en `<CONFIG_DIR>/lastfm.env` para recomendaciones de artistas similares y clasificación por género.
 - **Telegram**: define `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en `musikita.env` o en `<CONFIG_DIR>/telegram.env` para avisos agrupados de descargas.
 - **Géneros fijos personalizados**: opcionalmente crea `<CONFIG_DIR>/generos_fijos.json` (`{"Artista": "rock"}`) para `ytm-generos`.
+- **Excepciones de las mixes**: `<CONFIG_DIR>/mixes_excepciones.json` (`{"temas":[{"artista":"…","titulo":"…","genero":"electronica","nota":"opcional"}]}`). `genero` es una clave de `ytm-recomendar` o `fuera`. Sirve para lo que el título y un subgénero concreto de iTunes no pueden decidir. El tag Electronic, Dance o EDM, en el fichero o en iTunes, no mete un tema en Mix: Electrónica ni pisa un tag concreto. La plantilla versionada está en `etc/mixes_excepciones.json` y solo se instala en `<CONFIG_DIR>` si ahí todavía no hay fichero: lo que edites en el servidor no se pisa al desplegar.
 
 ---
 
