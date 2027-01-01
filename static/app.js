@@ -1782,7 +1782,7 @@ async function renderDiscover(force = false) {
         const n = disc.novedades[Number(btn.dataset.novPlay)];
         try {
           const p = await ytm.pista({ album: n.id });
-          player.playPreview(p.id, p.titulo || n.album, p.artista || n.artista, { cover: n.portada, year: n.anio });
+          player.playPreview(p.id, p.titulo || n.album, p.artista || n.artista, { cover: n.portada, year: p.anio || n.anio });
         } catch (e) {
           toast(e.message || "Sin adelanto");
         }
@@ -1796,7 +1796,7 @@ async function renderDiscover(force = false) {
         try {
           const p = await ytm.pista({ album: n.id });
           await player.startRadioFromPreview({
-            videoId: p.id, title: p.titulo || n.album, artist: p.artista || n.artista, cover: n.portada, year: n.anio,
+            videoId: p.id, title: p.titulo || n.album, artist: p.artista || n.artista, cover: n.portada, year: p.anio || n.anio,
           });
         } catch (e) {
           toast(e.message || "No se pudo iniciar la radio");
@@ -1834,7 +1834,7 @@ async function renderDiscover(force = false) {
         const s = disc.similares[Number(btn.dataset.simPlay)];
         try {
           const p = await ytm.pista({ artista: s.nombre });
-          player.playPreview(p.id, p.titulo, p.artista || s.nombre, { cover: s.foto });
+          player.playPreview(p.id, p.titulo, p.artista || s.nombre, { cover: s.foto, year: p.anio });
         } catch (e) {
           toast(e.message || "Sin adelanto");
         }
@@ -1848,7 +1848,7 @@ async function renderDiscover(force = false) {
         try {
           const p = await ytm.pista({ artista: s.nombre });
           await player.startRadioFromPreview({
-            videoId: p.id, title: p.titulo, artist: p.artista || s.nombre, cover: s.foto,
+            videoId: p.id, title: p.titulo, artist: p.artista || s.nombre, cover: s.foto, year: p.anio,
           });
         } catch (e) {
           toast(e.message || "No se pudo iniciar la radio");

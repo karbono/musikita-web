@@ -126,6 +126,7 @@ export const state = {
 let scrobbledNow = false;
 let scrobbledSubmit = false;
 let radioRunId = 0;
+let adelantoOp = 0;   // un play o una radio más nuevos invalidan la búsqueda anterior
 
 // --- Musiquita Connect: modo mando ---
 let remote = null;   // null o interfaz de sync.js; con ella los controles mandan ordenes al otro dispositivo
@@ -536,6 +537,7 @@ function playIndex(idx, { passive = false, posicion = 0 } = {}) {
 export function playQueue(tracks, startIndex = 0) {
   if (!tracks || !tracks.length) return;
   archive();
+  adelantoOp++;
   radioRunId++;
   state.mode = "normal";
   state.radioSeed = null;
@@ -559,6 +561,7 @@ export function playShuffled(tracks) {
 }
 
 export function playSingle(song) {
+  adelantoOp++;
   if (state.settings.autoRadio) {
     startRadioFromSong(song);
     return;
@@ -590,6 +593,7 @@ function setRadioSeed(track) {
 }
 
 export function startRadioFromSong(song, { posicion = 0 } = {}) {
+  adelantoOp++;
   archive();
   const track = normalizeSong(song);
   state.queue = [track];
@@ -995,8 +999,10 @@ export function seekRelative(deltaSec) {
 // con videoclip y letra. El icono de radio deja ese tema el primero.
 export async function playPreview(videoId, title, artist, extra = {}) {
   if (!videoId && !title && !artist) return;
+  const op = ++adelantoOp;
   stopPreview();
   const song = await temaDeAdelanto(videoId, title, artist, extra || {});
+  if (op !== adelantoOp) return;
   if (!song) return onToast("No pude reproducir este tema");
   playSingle(song);
   hooks.afterPreviewPlay?.();
@@ -1010,14 +1016,34 @@ export function stopPreview() {
   notify();
 }
 
-export async function startRadioFromPreview(seed = state.preview) {
-  const videoId = String(seed?.videoId || seed?.yt || (String(seed?.id || "").startsWith("yt:") ? String(seed.id).slice(3) : "")).trim();
-  const title = seed?.title || seed?.titulo || "";
-  const artist = seed?.artist || seed?.artista || "";
+function videoDeSemilla(seed) {
+  if (!seed) return "";
+  let id = String(seed.videoId || seed.yt || "");
+  if (!id) {
+    const raw = String(seed.id || "");
+    if (raw.startsWith("yt:")) id = raw.slice(3);
+    else if (/^[A-Za-z0-9_-]{11}$/.test(raw)) id = raw;
+  }
+  return id.replace(/^yt:/, "").trim();
+}
+
+function semillaEnCurso() {
+  const t = state.queue[state.index];
+  if (!t) return null;
+  return { videoId: t.yt || "", id: t.id, title: t.title, artist: t.artist, year: t.year, cover: t.coverArt };
+}
+
+export async function startRadioFromPreview(seed) {
+  const op = ++adelantoOp;
+  const base = seed || state.preview || semillaEnCurso();
+  const videoId = videoDeSemilla(base);
+  const title = base?.title || base?.titulo || "";
+  const artist = base?.artist || base?.artista || "";
   if (!videoId && !title && !artist) return;
   if (remote) return onToast("Desconecta el modo mando para iniciar una radio nueva");
   stopPreview();
-  const song = await temaDeAdelanto(videoId, title, artist, seed || {});
+  const song = await temaDeAdelanto(videoId, title, artist, base || {});
+  if (op !== adelantoOp) return;
   if (!song) return onToast("No se pudo preparar este tema");
   const actual = state.queue[state.index];
   const misma = Boolean(actual && ((song.yt && actual.yt === song.yt) || (!song.yt && actual.id === song.id)));

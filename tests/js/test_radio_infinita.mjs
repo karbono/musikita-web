@@ -477,7 +477,7 @@ test("el play de Descubrir sustituye la cola y la radio deja la semilla la prime
     assert.equal(p.state.queue[0]?.year, 2024);
     assert.equal(p.state.mode, "normal");
 
-    await p.startRadioFromPreview({ videoId: "yt-new-0", title: "Inedita Semilla", artist: "ToteKing", year: 2024 });
+    await p.startRadioFromPreview();
     await settle();
     assert.equal(p.state.mode, "radio");
     assert.equal(p.state.preview, null);
@@ -488,6 +488,50 @@ test("el play de Descubrir sustituye la cola y la radio deja la semilla la prime
     assert.equal(apiMock.mezclaCalls.at(-1).video, "yt-new-0");
     assert.ok(p.state.radioSeenIds.includes("yt-new-0"));
     assert.ok(p.state.radioSeenIds.includes("yt-new-2"));
+  } finally {
+    p.setAutoRadio(auto);
+  }
+});
+
+test("dos plays seguidos se quedan con el último", async () => {
+  const auto = p.state.settings.autoRadio;
+  p.setAutoRadio(false);
+  let soltar;
+  const espera = new Promise((r) => { soltar = r; });
+  apiMock.searchHandler = async (q) => {
+    if (String(q).includes("Primera")) {
+      await espera;
+      return { song: [{ id: "nav-a", title: "Primera", artist: "A" }] };
+    }
+    return { song: [] };
+  };
+  try {
+    const primero = p.playPreview("aaaaaaaaaaa", "Primera", "A");
+    await settle();
+    await p.playPreview("bbbbbbbbbbb", "Segunda", "B");
+    soltar();
+    await primero;
+    await settle();
+    assert.equal(p.state.queue.length, 1);
+    assert.equal(p.state.queue[0]?.yt, "bbbbbbbbbbb");
+    assert.equal(p.state.queue[0]?.title, "Segunda");
+  } finally {
+    p.setAutoRadio(auto);
+  }
+});
+
+test("un id de YouTube sin prefijo sirve de semilla", async () => {
+  const auto = p.state.settings.autoRadio;
+  p.setAutoRadio(false);
+  apiMock.searchHandler = async () => ({ song: [] });
+  apiMock.mezclaCalls.length = 0;
+  apiMock.mezclaHandler = async () => ({ temas: [] });
+  try {
+    await p.startRadioFromPreview({ id: "dQw4w9WgXcQ", title: "Video", artist: "Art" });
+    await settle();
+    assert.equal(p.state.queue[0]?.yt, "dQw4w9WgXcQ");
+    assert.equal(p.state.mode, "radio");
+    assert.equal(apiMock.mezclaCalls.at(-1)?.video, "dQw4w9WgXcQ");
   } finally {
     p.setAutoRadio(auto);
   }
