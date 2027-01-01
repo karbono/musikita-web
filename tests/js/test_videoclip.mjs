@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "vc-"));
 writeFileSync(join(dir, "package.json"), '{"type":"module"}');
 for (const f of ["videoclip.js", "api.js", "player.js"]) copyFileSync(join(here, "..", "..", "static", f), join(dir, f));
-const { seguir, encarar, pierdeFotogramas, codecsPreferidos, altoParaPantalla, ordenarPorHardware, esMovil, _relojDePrueba } = await import(pathToFileURL(join(dir, "videoclip.js")).href);
+const { seguir, encarar, pierdeFotogramas, codecsPreferidos, altoParaPantalla, ordenarPorHardware, esMovil, _relojDePrueba, consultaVideoclip } = await import(pathToFileURL(join(dir, "videoclip.js")).href);
 
 function media({ t = 0, paused = false, rate = 1, duration = 300 } = {}) {
   return {
@@ -214,6 +214,13 @@ test("arranque en pausa con deriva pequeña: no dobla la velocidad antes de empe
   assert.equal(seguir(a, v, 0), "ok");
   assert.equal(v.paused, false);
   assert.equal(v.playbackRate, 1);
+});
+
+test("un adelanto de YouTube pide el videoclip por yt; un id de prueba, no", () => {
+  assert.deepEqual(consultaVideoclip({ id: "yt:dQw4w9WgXcQ", yt: "dQw4w9WgXcQ", title: "x" }), { clave: "yt:dQw4w9WgXcQ" });
+  assert.equal(consultaVideoclip({ id: "yt:yt-new-0", yt: "yt-new-0" }), null);
+  assert.deepEqual(consultaVideoclip({ id: "nav-1", title: "Conocida" }), { clave: "nav-1" });
+  assert.equal(consultaVideoclip(null), null);
 });
 
 test("fotogramas perdidos: hacen falta dos medidas malas seguidas", () => {

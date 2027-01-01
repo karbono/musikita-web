@@ -12,7 +12,23 @@ _l.exec_module(mixes)
 
 def test_genero_del_tema_manda_sobre_el_del_artista():
     assert mixes.genero_final("Ella (Remix)", "Electronic", "Urbano latino") == "reggaeton"
-    assert mixes.genero_final("Pizza", "Pop", "Dance") == "electronica"
+    # iTunes llama Dance a casi todo el pop de fiesta: no es electrónica
+    assert mixes.genero_final("Pizza", "Pop", "Dance") == "pop"
+
+
+def test_electronica_corta_y_coherente():
+    assert mixes.genero_final("Haciendo na", "Electronic", "Pop") == "pop"
+    assert mixes.genero_final("Qué Prefieres?", "Electronic", "") == "otros"
+    assert mixes.genero_final("WELCOME", "Electronic", None) == "electronica"
+    assert mixes.genero_final("Barranquilla", "Electronic", "Dance") == "electronica"
+    assert mixes.genero_final("DE JUERGA", "Pop", "Dance") == "pop"
+    assert mixes.genero_final("All I Want", "Rock", "Dance") == "rock"
+    assert mixes.genero_final("Sun Go Down", "Electronic", "Afro-house") == "electronica"
+    assert mixes.genero_final("Loco", "Pop", "Afro-beat") == "afrobeats"
+    assert mixes.genero_final("HARDTECHAZO", "Soul", "") == "electronica"
+    assert mixes.genero_final("RHYTHM IS A DANCER HYPERTECHNO", "Electronic", "") == "electronica"
+    assert mixes.genero_final("BEST AFRO HOUSE VIBE", "Afrobeats", "") == "electronica"
+    assert mixes.genero_final("Our House", "Pop", "") == "pop"
 
 
 def test_generico_no_pisa_un_tag_concreto():

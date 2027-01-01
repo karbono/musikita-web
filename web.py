@@ -379,6 +379,16 @@ def adelantar(filtro, consulta, hacen_falta):
     hilo.start()
 
 
+def anio_de(item):
+    """Año aproximado que trae YouTube Music. 0 y vacío no se enseñan."""
+    if not isinstance(item, dict):
+        return ""
+    y = item.get("year")
+    if y in (None, "", 0, "0"):
+        return ""
+    return str(y)
+
+
 def pagina_temas(consulta, pagina, ya, user=None):
     desde, hasta = pagina * PAG_TEMAS, (pagina + 1) * PAG_TEMAS
     items, agotado = resultados("songs", consulta, hasta + 1)
@@ -386,7 +396,7 @@ def pagina_temas(consulta, pagina, ya, user=None):
     temas = [{
         "id": s["videoId"], "titulo": s.get("title") or "", "artista": nombres(s),
         "album": (s.get("album") or {}).get("name") if isinstance(s.get("album"), dict) else "",
-        "duracion": s.get("duration") or "", "portada": portada(s),
+        "duracion": s.get("duration") or "", "portada": portada(s), "anio": anio_de(s),
         "ya": s["videoId"] in ya or esta(canciones, nombres(s), s.get("title")),
     } for s in items[desde:hasta]]
     mas = len(items) > hasta or not agotado
@@ -431,7 +441,8 @@ def pagina_albumes(consulta, pagina, ya, user=None):
                 "titulo": pista.get("title") or a.get("title") or "",
                 "artista": nombres(a) or nombres(pista),
                 "album": "", "duracion": pista.get("duration") or "",
-                "portada": portada(a), "ya": pista["videoId"] in ya,
+                "portada": portada(a), "anio": anio_de(pista) or anio_de(a),
+                "ya": pista["videoId"] in ya,
             })
             continue
         albumes.append({
@@ -1078,7 +1089,7 @@ def pista():
         if not elegido or not elegido.get("videoId"):
             return jsonify({"error": "no encontre ningun tema"}), 404
         ficha = {"id": elegido["videoId"], "titulo": elegido.get("title") or "",
-                 "artista": nombres(elegido) or artista}
+                 "artista": nombres(elegido) or artista, "anio": anio_de(elegido)}
     except Exception as exc:
         return jsonify({"error": str(exc)[:160]}), 502
     pistas_cache[clave] = ficha
@@ -1105,7 +1116,7 @@ def temas_de_lista(lista):
     return jsonify(con_ya({
         "titulo": pl.get("title") or "", "artista": "", "portada": portada(pl, 320),
         "temas": [{"id": t["videoId"], "titulo": t.get("title") or "", "artista": nombres(t),
-                   "duracion": t.get("duration") or "", "portada": portada(t, 320)}
+                   "duracion": t.get("duration") or "", "portada": portada(t, 320), "anio": anio_de(t)}
                   for t in (pl.get("tracks") or []) if t.get("videoId") and t.get("isAvailable", True)],
     }))
 
@@ -1126,13 +1137,15 @@ def temas():
     except Exception as exc:
         return jsonify({"error": str(exc)[:160]}), 502
     tapa = portada(alb, 320)
+    anio = anio_de(alb)
     ficha = {
         "titulo": alb.get("title") or "",
         "artista": nombres(alb),
+        "anio": anio,
         "portada": tapa,
         "temas": [{"id": t["videoId"], "titulo": t.get("title") or "",
                    "artista": nombres(t) or nombres(alb), "duracion": t.get("duration") or "",
-                   "portada": tapa}
+                   "portada": tapa, "anio": anio_de(t) or anio}
                   for t in (alb.get("tracks") or []) if t.get("videoId")],
     }
     temas_cache[album] = ficha

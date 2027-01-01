@@ -129,7 +129,8 @@ let radioRunId = 0;
 
 // --- Musiquita Connect: modo mando ---
 let remote = null;   // null o interfaz de sync.js; con ella los controles mandan ordenes al otro dispositivo
-const hooks = { beforePlay: null, archive:null, nextSource:null, stopAtEnd:false };
+const hooks = { beforePlay: null, archive:null, nextSource:null, stopAtEnd:false, afterPreviewPlay:null };
+export function setAfterPreviewPlay(fn) { hooks.afterPreviewPlay = fn; }
 export function listeningHooks(archive, nextSource) {
   hooks.archive = archive;
   hooks.nextSource = nextSource;
@@ -199,7 +200,7 @@ export function adoptQueue(tracks, index, { posicion = 0, reproducir = true, vol
   if (volumen !== null && volumen !== undefined) setVolume(volumen);
   scrobbledNow = false;
   scrobbledSubmit = false;
-  audio.src = streamUrl(track.id);
+  audio.src = urlDelTema(track);
   audio.muted = state.muted;
   if (posicion > 1) {
     const src = audio.src;
@@ -218,8 +219,10 @@ export function adoptQueue(tracks, index, { posicion = 0, reproducir = true, vol
   return audio.play().then(
     () => {
       state.playing = true;
-      sub.scrobble(track.id, false).catch(() => {});
-      scrobbledNow = true;
+      if (!track.yt) {
+        sub.scrobble(track.id, false).catch(() => {});
+        scrobbledNow = true;
+      }
       notify();
       return "ok";
     },
@@ -262,7 +265,7 @@ export function saveQueueState({ passive = false } = {}) {
     const slim = state.queue.slice(start, start + QUEUE_PERSIST_MAX).map((t) => ({
       id: t.id, title: t.title, artist: t.artist, album: t.album,
       albumId: t.albumId, artistId: t.artistId, coverArt: t.coverArt,
-      duration: t.duration, starred: t.starred,
+      duration: t.duration, starred: t.starred, year: t.year || "", yt: t.yt || "",
     }));
     const savedIndex = state.index >= 0 ? Math.max(0, state.index - start) : -1;
     const snapshot = JSON.stringify({
@@ -302,7 +305,7 @@ export function restoreQueueState() {
     state.mixupFamily = saved.mixupFamily || "";
     const track = state.queue[state.index];
     if (track && audio) {
-      audio.src = streamUrl(track.id);
+      audio.src = urlDelTema(track);
       audio.volume = state.settings.volume ?? 1;
       if (saved.time > 0) {
         const src = audio.src;
@@ -503,7 +506,7 @@ function playIndex(idx, { passive = false, posicion = 0 } = {}) {
   scrobbledNow = false;
   scrobbledSubmit = false;
   if (audio) {
-    audio.src = hooks.nextSource?.(track.id) || streamUrl(track.id);
+    audio.src = hooks.nextSource?.(track.id) || urlDelTema(track);
     audio.volume = state.muted ? 0 : (state.settings.volume ?? 1);
     audio.muted = state.muted;
     if (posicion > 1) {
@@ -517,8 +520,10 @@ function playIndex(idx, { passive = false, posicion = 0 } = {}) {
   }
   state.playing = true;
   updateMediaSession(track);
-  sub.scrobble(track.id, false).catch(() => {});
-  scrobbledNow = true;
+  if (!track.yt) {
+    sub.scrobble(track.id, false).catch(() => {});
+    scrobbledNow = true;
+  }
   notify();
   saveQueueState({ passive });
   maybeRefill();
@@ -986,21 +991,15 @@ export function seekRelative(deltaSec) {
   audio.currentTime = Math.max(0, Math.min(audio.duration, (audio.currentTime || 0) + deltaSec));
 }
 
-// Adelantos (no ensucian cola ni scrobbles)
-export function playPreview(videoId, title, artist) {
-  if (!videoId) return;
-  if (audio && !audio.paused) {
-    audio.pause();
-    state.playing = false;
-  }
-  if (previewAudio) {
-    previewAudio.src = ytm.oirUrl(videoId);
-    previewAudio.volume = state.muted ? 0 : (state.settings.volume ?? 1);
-    previewAudio.muted = state.muted;
-    previewAudio.play().catch(() => onToast("No pude reproducir adelanto"));
-  }
-  state.preview = { videoId, title, artist };
-  notify();
+// Un tema elegido en Descubrir sustituye la cola y suena en el reproductor,
+// con videoclip y letra. El icono de radio deja ese tema el primero.
+export async function playPreview(videoId, title, artist, extra = {}) {
+  if (!videoId && !title && !artist) return;
+  stopPreview();
+  const song = await temaDeAdelanto(videoId, title, artist, extra || {});
+  if (!song) return onToast("No pude reproducir este tema");
+  playSingle(song);
+  hooks.afterPreviewPlay?.();
 }
 
 export function stopPreview() {
@@ -1011,195 +1010,20 @@ export function stopPreview() {
   notify();
 }
 
-// Segundo por el que va el adelanto de ese vídeo (0 si no suena o es otro).
-function posicionAdelanto(videoId) {
-  return videoId && state.preview?.videoId === videoId ? previewAudio?.currentTime || 0 : 0;
-}
-
 export async function startRadioFromPreview(seed = state.preview) {
-  const videoId = seed?.videoId || seed?.id || "";
+  const videoId = String(seed?.videoId || seed?.yt || (String(seed?.id || "").startsWith("yt:") ? String(seed.id).slice(3) : "")).trim();
   const title = seed?.title || seed?.titulo || "";
   const artist = seed?.artist || seed?.artista || "";
-  const cover = seed?.cover || seed?.portada || "";
   if (!videoId && !title && !artist) return;
   if (remote) return onToast("Desconecta el modo mando para iniciar una radio nueva");
-
-  const runId = ++radioRunId;
-  if (title) {
-    const local = await findSongInNavidrome(artist, title).catch(() => null);
-    if (runId !== radioRunId) return;
-    if (local) {
-      const posicion = posicionAdelanto(videoId);
-      stopPreview();
-      startRadioFromSong(local, { posicion });
-      return;
-    }
-  }
-
-  if (videoId && (!state.preview || state.preview.videoId !== videoId)) {
-    playPreview(videoId, title, artist);
-  }
-  const prev = { mode: state.mode, seed: state.radioSeed, status: state.radioStatus };
-  state.radioBusy = true;
-  state.radioStatus = `Preparando radio de ${artist || title}…`;
-  onToast(`Preparando radio de ${artist || title}…`);
-  notify();
-
-  const activateFirst = (song, seenSet, seenIds, posicion = 0) => {
-    archive();
-    resetRadioTracking();
-    state.radioBusy = true;
-    state.mode = "radio";
-    state.queue = [song];
-    state.radioCount = 1;
-    state.radioSeen = seenSet;
-    state.radioSeen.add(trackKey(song.artist, song.title));
-    state.radioSeenIds = seenIds;
-    state.radioUsedSeeds = new Set([seedIdent(song)]);
-    state.radioLastSeedKey = seedIdent(song);
-    state.radioSeed = { id: song.id, title: song.title, artist: song.artist };
-    state.radioSaved = false;
-    state.mixupFamily = "";
-    playIndex(0, { posicion });
-  };
-
-  // Baja un tema y espera a que aparezca en la biblioteca; null si no se puede.
-  async function bajarPrimero(tema, seguir = () => true) {
-    state.radioStatus = `Bajando primer tema: ${tema.titulo}`;
-    notify();
-    try {
-      await ytm.bajar({
-        tipo: "tema", id: tema.id, titulo: tema.titulo,
-        artista: tema.artista, portada: tema.portada || cover, silencio: true,
-      });
-    } catch {
-      return null;      // sin descarga, la radio tira de lo que ya hay
-    }
-    for (let tries = 0; tries < 45 && runId === radioRunId && seguir(); tries++) {
-      await sleep(1500);
-      const cola = await ytm.cola().catch(() => []);
-      const job = cola.find((j) => j.id === tema.id);
-      if (!job || job.estado === "error") return null;
-      if (job.estado !== "listo") continue;
-      if (!(job.hechos > 0)) return null;
-      for (let sTry = 0; sTry < 5 && runId === radioRunId; sTry++) {
-        const s = await findSongInNavidrome(tema.artista, tema.titulo).catch(() => null);
-        if (s) return s;
-        await sleep(2000);
-      }
-      return null;
-    }
-    return null;
-  }
-
-  try {
-    const params = { n: RADIO_INITIAL_SIZE };
-    if (videoId) params.video = videoId;
-    if (artist) {
-      params.artista = artist;
-      params.semilla_artista = artist;
-    }
-    if (title) params.titulo = title;
-    const res = await ytm.mezcla(params);
-    if (runId !== radioRunId) return;
-
-    const raw = (res.temas || []).filter((t) => t.id && t.titulo);
-    if (!raw.length && videoId && title) {
-      raw.push({ id: videoId, titulo: title, artista: artist, portada: cover, ya: false });
-    }
-    const seenSet = new Set();
-    const seenIds = [];
-    const yaList = [];
-    const faltaList = [];
-    for (const t of raw) {
-      const key = trackKey(t.artista, t.titulo);
-      if ((t.id && seenIds.includes(t.id)) || seenSet.has(key)) continue;
-      seenSet.add(key);
-      if (t.id) seenIds.push(t.id);
-      if (t.ya) yaList.push(t);
-      else faltaList.push(t);
-    }
-
-    let started = false;
-    const esSemilla = (t) => (videoId && t.id === videoId) || (title && trackKey(t.artista, t.titulo) === trackKey(artist, title));
-    // la semilla, si ya está en la biblioteca, va la primera
-    yaList.sort((a, b) => Number(esSemilla(b)) - Number(esSemilla(a)));
-    const sonando = () => Boolean(videoId) && state.preview?.videoId === videoId;
-    const sonaba = sonando();   // si termina mientras se prepara, la semilla no se repite
-    if (sonando() && title && !yaList.some(esSemilla)) {
-      const i = faltaList.findIndex(esSemilla);
-      // fuera de la lista pase lo que pase: no se intenta bajar dos veces
-      const semilla = i >= 0 ? faltaList.splice(i, 1)[0] : { id: videoId, titulo: title, artista: artist, portada: cover };
-      // si el adelanto termina antes, se deja de esperar y la radio empieza por lo siguiente
-      const s = await bajarPrimero(semilla, sonando);
-      if (runId !== radioRunId) return;
-      if (s && sonando()) {
-        seenSet.add(trackKey(semilla.artista, semilla.titulo));
-        activateFirst(s, seenSet, seenIds, posicionAdelanto(videoId));
-        started = true;
-      }
-    }
-    for (let i = 0; i < yaList.length && runId === radioRunId; i += 5) {
-      const found = await Promise.all(
-        yaList.slice(i, i + 5).map((t) => findSongInNavidrome(t.artista, t.titulo).catch(() => null))
-      );
-      if (runId !== radioRunId) return;
-      for (const [j, s] of found.entries()) {
-        if (!s) continue;
-        const semilla = esSemilla(yaList[i + j]);
-        if (semilla && sonaba && !sonando()) continue;
-        if (!started) {
-          activateFirst(s, seenSet, seenIds, semilla ? posicionAdelanto(videoId) : 0);
-          started = true;
-        } else if (radioRoom() && !state.queue.some((q) => q.id === s.id)) {
-          addToRadio(s);
-        }
-      }
-    }
-
-    if (runId !== radioRunId) return;
-
-    if (!started && faltaList.length) {
-      const s = await bajarPrimero(faltaList.shift());
-      if (runId !== radioRunId) return;
-      if (s) {
-        activateFirst(s, seenSet, seenIds);
-        started = true;
-      }
-    }
-
-    if (runId !== radioRunId) return;
-    if (!started) {
-      state.mode = prev.mode;
-      state.radioSeed = prev.seed;
-      state.radioStatus = prev.status;
-      onToast("No se pudo iniciar la radio desde este adelanto");
-      notify();
-      return;
-    }
-
-    state.radioPending = faltaList;
-    saveQueueState({ passive: true });
-    if (faltaList.length) void pumpRadioDownloads(runId);
-    else state.radioStatus = radioLabel();
-    notify();
-  } catch (e) {
-    if (runId !== radioRunId) return;
-    state.mode = prev.mode;
-    state.radioSeed = prev.seed;
-    state.radioStatus = prev.status;
-    onToast(e.message || "No se pudo iniciar la radio");
-    notify();
-  } finally {
-    if (runId === radioRunId) {
-      state.radioBusy = false;
-      const remaining = state.queue.length - 1 - state.index;
-      if (state.mode === "radio" && !state.radioPending.length && state.queue.length >= 2 && remaining <= RADIO_REFILL_AHEAD) {
-        void maybeRefill();
-      }
-      if (waiting) notify();
-    }
-  }
+  stopPreview();
+  const song = await temaDeAdelanto(videoId, title, artist, seed || {});
+  if (!song) return onToast("No se pudo preparar este tema");
+  const actual = state.queue[state.index];
+  const misma = Boolean(actual && ((song.yt && actual.yt === song.yt) || (!song.yt && actual.id === song.id)));
+  const posicion = misma && audio ? (audio.currentTime || 0) : 0;
+  startRadioFromSong(song, { posicion });
+  hooks.afterPreviewPlay?.();
 }
 
 // Likes / Dislikes sincronizados
@@ -1348,16 +1172,19 @@ async function resolveLibraryBatchToQueue(yaList, runId) {
 async function startAutoRadio(seedTrack, runId) {
   state.radioBusy = true;
   try {
-    const res = await ytm.mezcla({
+    const params = {
       artista: seedTrack.artist,
       titulo: seedTrack.title,
       semilla_artista: seedTrack.artist,
       n: RADIO_INITIAL_SIZE,
-    });
+    };
+    if (seedTrack.yt) params.video = seedTrack.yt;
+    const res = await ytm.mezcla(params);
     if (runId !== radioRunId) return;
-    const raw = res.temas || [];
-    if (raw[0]?.id) rememberRadioId(raw[0].id);
-    const { yaList, faltaList } = collectFreshMixTracks(raw.slice(1));
+    const rawAll = res.temas || [];
+    if (seedTrack.yt) rememberRadioId(seedTrack.yt);
+    else if (rawAll[0]?.id && esSemillaMix(rawAll[0], seedTrack)) rememberRadioId(rawAll[0].id);
+    const { yaList, faltaList } = collectFreshMixTracks(rawAll.filter((t) => !esSemillaMix(t, seedTrack)));
 
     await resolveLibraryBatchToQueue(yaList, runId);
     if (runId !== radioRunId) return;
@@ -1579,6 +1406,8 @@ export async function saveRadioAsPlaylist(customName = "") {
 }
 
 export function normalizeSong(s) {
+  if (typeof s === "string") s = { id: s };
+  const year = s.year || s.anio || "";
   return {
     id: s.id,
     title: s.title || s.titulo || "",
@@ -1589,6 +1418,54 @@ export function normalizeSong(s) {
     coverArt: s.coverArt || s.albumId || s.id,
     duration: Number(s.duration || 0),
     starred: Boolean(s.starred),
+    year: year && String(year) !== "0" ? year : "",
+    yt: s.yt || "",
+  };
+}
+
+function urlDelTema(track) {
+  return track?.yt ? ytm.oirUrl(track.yt) : streamUrl(track.id);
+}
+
+function esSemillaMix(t, seed) {
+  if (!t || !seed) return false;
+  if (seed.yt && t.id === seed.yt) return true;
+  const key = trackKey(t.artista, t.titulo);
+  return Boolean(key) && key === trackKey(seed.artist, seed.title);
+}
+
+export function paramsLetra(track) {
+  if (!track) return null;
+  const params = {
+    titulo: track.title || "",
+    artista: track.artist || "",
+    album: track.album || "",
+  };
+  if (track.yt) params.vid = track.yt;
+  else if (track.id && !String(track.id).startsWith("yt:")) params.id = track.id;
+  if (track.duration) params.duracion = Math.round(Number(track.duration));
+  if (!params.id && !params.vid && !(params.artista && params.titulo)) return null;
+  return params;
+}
+
+async function temaDeAdelanto(videoId, title, artist, extra = {}) {
+  const year = extra.year || extra.anio || "";
+  const cover = extra.cover || extra.portada || "";
+  if (title || artist) {
+    const local = await findSongInNavidrome(artist, title).catch(() => null);
+    if (local) {
+      if (year && !local.year) local.year = year;
+      return local;
+    }
+  }
+  if (!videoId) return null;
+  return {
+    id: "yt:" + videoId,
+    yt: videoId,
+    title: title || "",
+    artist: artist || "",
+    coverArt: cover,
+    year: year && String(year) !== "0" ? year : "",
   };
 }
 
@@ -1618,7 +1495,7 @@ if (audio) {
     const dur = audio.duration || 0;
     renderProgress(cur, dur);
     const track = state.queue[state.index];
-    if (track && scrobbledNow && !scrobbledSubmit && dur > 10 && (cur >= dur * 0.5 || cur >= 240)) {
+    if (track && !track.yt && scrobbledNow && !scrobbledSubmit && dur > 10 && (cur >= dur * 0.5 || cur >= 240)) {
       scrobbledSubmit = true;
       sub.scrobble(track.id, true).catch(() => {});
     }

@@ -310,13 +310,11 @@ async function loadLyricsForTrack(track, force=false, override=null) {
   try {
     let data = localLyrics.get(track.id) || (source === "auto" && lyricsCache.get(track.id));
     if (!data) {
-      const params = {
-        id: track.id,
-        titulo: track.title || "",
-        artista: track.artist || "",
-        album: track.album || "",
-      };
-      if (track.duration) params.duracion = Math.round(track.duration);
+      const params = player.paramsLetra(track);
+      if (!params) {
+        paintLyricsHTML(`<div class="empty-state">Sin letra disponible para este tema</div>`, false, track, source);
+        return;
+      }
       if (source !== "auto") params.fuente = source;
       data = await ytm.letra(params);
       if (request !== lyricsRequest) return;
@@ -410,6 +408,7 @@ function toast(msg, undo) {
   toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 2800);
 }
 player.setToastHandler(toast);
+player.setAfterPreviewPlay(openNowPlaying);
 
 function formatTotalDuration(totalSec) {
   const s = Math.max(0, Math.floor(Number(totalSec) || 0));
@@ -448,7 +447,7 @@ function renderPlayerBar(st) {
 
   if (track) {
     titleEl.textContent = track.title || "—";
-    artistEl.textContent = track.artist || "—";
+    artistEl.textContent = conAnio(track.artist || "—", track.year);
     const src = coverUrl(track.coverArt || track.albumId, 160);
     if (src !== lastCoverSrc) {
       lastCoverSrc = src;
@@ -534,7 +533,7 @@ function renderNowPlaying(st) {
   document.getElementById("np-note").textContent = track?.title || "MusiKita";
   if (track) {
     npTitle.textContent = track.title || "—";
-    npArtBtn.textContent = track.artist || "—";
+    npArtBtn.textContent = conAnio(track.artist || "—", track.year);
     npArtBtn.title = track.artist || "";
     npArtBtn.disabled = !track.artistId;
     if (track.album) {
@@ -602,7 +601,7 @@ function renderNowPlaying(st) {
 
 function queueRows(root, st, np, scroll) {
   const idxAttr = np ? "data-np-qidx" : "data-qidx";
-  const sig = st.queue.map(t => [t.id,t.title,t.artist].join("·")).join("|");
+  const sig = st.queue.map(t => [t.id,t.title,t.artist,t.year].join("·")).join("|");
   const same = sig === (np ? lastNpQueueSig : lastQueueSig);
   if (np) lastNpQueueSig = sig; else lastQueueSig = sig;
   if (same && root.querySelector("[" + idxAttr + "]")) {
@@ -615,7 +614,7 @@ function queueRows(root, st, np, scroll) {
         <img class="track-thumb" src="${esc(coverUrl(t.coverArt || t.albumId,100))}" alt="" loading="lazy">
         <button class="track-info" data-qplay="${i}">
           <div class="track-title truncate">${esc(t.title)}</div>
-          <div class="track-sub truncate">${esc(t.artist)} · ${player.formatTime(t.duration)}</div>
+          <div class="track-sub truncate">${esc(conAnio(t.artist, t.year))} · ${player.formatTime(t.duration)}</div>
         </button>
         <button class="btn-icon" data-qdel="${i}" aria-label="Quitar ${esc(t.title)} de la cola">${icon("close",16)}</button>
       </div>`, container => {
@@ -1347,6 +1346,11 @@ async function openLibraryAlbum(albumId) {
   }
 }
 
+function conAnio(texto, year) {
+  const y = year && String(year) !== "0" ? String(year) : "";
+  return [texto, y].filter(Boolean).join(" · ");
+}
+
 function songRowHTML(s, i, listKey = "", reorderable = false) {
   const playing = player.state.queue[player.state.index]?.id === s.id;
   return `
@@ -1355,7 +1359,7 @@ function songRowHTML(s, i, listKey = "", reorderable = false) {
       <img class="track-thumb" src="${esc(coverUrl(s.coverArt || s.albumId || s.id, 100))}" alt="" loading="lazy">
       <div class="track-info" role="button" tabindex="0" style="cursor:pointer" data-play-song="${esc(s.id)}" data-list-key="${esc(listKey)}" data-idx="${i}">
         <div class="track-title truncate">${esc(s.title)}</div>
-        <div class="track-sub truncate">${esc(s.artist || "")}</div>
+        <div class="track-sub truncate">${esc(conAnio(s.artist || "", s.year))}</div>
       </div>
       <div class="track-album truncate">${esc(s.album || "")}</div>
       <div class="track-actions">
@@ -1720,7 +1724,7 @@ async function renderDiscover(force = false) {
                   <img src="${esc(n.portada || "/static/icon.svg")}" alt="" loading="lazy">
                 </div>
                 <div class="card-title truncate">${esc(n.album)}</div>
-                <div class="card-sub truncate">${esc(n.artista)}</div>
+                <div class="card-sub truncate">${esc(conAnio(n.artista, n.anio))}</div>
                 <div class="card-actions">
                   <button class="btn-sm" data-nov-play="${idx}" title="Adelanto" aria-label="Escuchar adelanto de ${esc(n.album)}">▶</button>
                   <button class="btn-sm" data-nov-radio="${idx}" title="Iniciar radio" aria-label="Iniciar radio de ${esc(n.album)}">${icon("radio", 15)}</button>
@@ -1778,7 +1782,7 @@ async function renderDiscover(force = false) {
         const n = disc.novedades[Number(btn.dataset.novPlay)];
         try {
           const p = await ytm.pista({ album: n.id });
-          player.playPreview(p.id, p.titulo || n.album, p.artista || n.artista);
+          player.playPreview(p.id, p.titulo || n.album, p.artista || n.artista, { cover: n.portada, year: n.anio });
         } catch (e) {
           toast(e.message || "Sin adelanto");
         }
@@ -1792,7 +1796,7 @@ async function renderDiscover(force = false) {
         try {
           const p = await ytm.pista({ album: n.id });
           await player.startRadioFromPreview({
-            videoId: p.id, title: p.titulo || n.album, artist: p.artista || n.artista, cover: n.portada,
+            videoId: p.id, title: p.titulo || n.album, artist: p.artista || n.artista, cover: n.portada, year: n.anio,
           });
         } catch (e) {
           toast(e.message || "No se pudo iniciar la radio");
@@ -1830,7 +1834,7 @@ async function renderDiscover(force = false) {
         const s = disc.similares[Number(btn.dataset.simPlay)];
         try {
           const p = await ytm.pista({ artista: s.nombre });
-          player.playPreview(p.id, p.titulo, p.artista || s.nombre);
+          player.playPreview(p.id, p.titulo, p.artista || s.nombre, { cover: s.foto });
         } catch (e) {
           toast(e.message || "Sin adelanto");
         }
@@ -1891,7 +1895,7 @@ function ytSongRowHTML(t, idx) {
       <img class="track-thumb" src="${esc(t.portada || "/static/icon.svg")}" alt="" loading="lazy">
       <div class="track-info">
         <div class="track-title truncate">${esc(t.titulo)}</div>
-        <div class="track-sub truncate">${esc(t.artista)}${t.duracion ? ` · ${esc(t.duracion)}` : ""}</div>
+        <div class="track-sub truncate">${esc(conAnio(t.artista, t.anio))}${t.duracion ? ` · ${esc(t.duracion)}` : ""}</div>
       </div>
       <div class="track-actions">
         <button class="btn-sm" data-yt-song-prev="${idx}" title="Adelanto" aria-label="Adelanto de ${esc(t.titulo)}">▶</button>
@@ -1965,7 +1969,7 @@ function bindYTItems(root) {
       const a = albs[Number(btn.dataset.ytAlbPrev)];
       try {
         const p = await ytm.pista({ album: a.id });
-        player.playPreview(p.id, p.titulo || a.titulo, p.artista || a.artista);
+        player.playPreview(p.id, p.titulo || a.titulo, p.artista || a.artista, { cover: a.portada, year: a.anio });
       } catch (e) {
         toast(e.message);
       }
@@ -1995,7 +1999,7 @@ function bindYTItems(root) {
     btn.dataset.bound = "1";
     btn.addEventListener("click", () => {
       const t = songs[Number(btn.dataset.ytSongPrev)];
-      player.playPreview(t.id, t.titulo, t.artista);
+      player.playPreview(t.id, t.titulo, t.artista, { cover: t.portada, year: t.anio });
     });
   });
   root.querySelectorAll("[data-yt-song-dl]").forEach((btn) => {
@@ -2390,7 +2394,7 @@ async function openYTAlbumModal(album) {
         <img src="${esc(det.portada || album.portada || "/static/icon.svg")}" width="64" height="64" style="border-radius:8px" alt="">
         <div style="min-width:0;flex:1">
           <h3 class="truncate">${esc(det.titulo || album.titulo)}</h3>
-          <div class="muted small truncate">${esc(det.artista || album.artista)} · ${temas.length} temas</div>
+          <div class="muted small truncate">${esc(conAnio(det.artista || album.artista, det.anio || album.anio))} · ${temas.length} temas</div>
         </div>
         <button class="btn-icon" id="m-close" aria-label="Cerrar">✕</button>
       </div>
@@ -2402,7 +2406,7 @@ async function openYTAlbumModal(album) {
             <span class="muted small" style="text-align:center">${i + 1}</span>
             <div class="track-info">
               <div class="track-title truncate">${esc(t.titulo)}</div>
-              <div class="track-sub truncate">${esc(t.artista)}${t.duracion ? ` · ${esc(t.duracion)}` : ""}</div>
+              <div class="track-sub truncate">${esc(conAnio(t.artista, t.anio || album.anio))}${t.duracion ? ` · ${esc(t.duracion)}` : ""}</div>
             </div>
             <div class="track-actions">
               <button class="btn-sm" data-m-prev="${i}" aria-label="Adelanto de ${esc(t.titulo)}">▶</button>
@@ -2439,7 +2443,7 @@ async function openYTAlbumModal(album) {
     modalBody.querySelectorAll("[data-m-prev]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const t = temas[Number(btn.dataset.mPrev)];
-        player.playPreview(t.id, t.titulo, t.artista);
+        player.playPreview(t.id, t.titulo, t.artista, { cover: t.portada || det.portada, year: t.anio || album.anio });
       });
     });
     modalBody.querySelectorAll("[data-m-dl]").forEach((btn) => {

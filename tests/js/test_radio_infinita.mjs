@@ -451,10 +451,13 @@ test("la lista automática de una radio que continúa una cola empieza en la rad
   p.setQueueOptions({ radioSave:"manual" });
 });
 
-test("startRadioFromPreview arranca radio con temas de biblioteca y deja el resto en radioPending", async () => {
+test("el play de Descubrir sustituye la cola y la radio deja la semilla la primera", async () => {
+  const auto = p.state.settings.autoRadio;
+  p.setAutoRadio(false);
+  apiMock.mezclaCalls.length = 0;
   apiMock.searchHandler = async (q) => {
     if (String(q).includes("Conocida")) {
-      return { song: [{ id: "nav-1", title: "Conocida", artist: "SFDK", duration: 200 }] };
+      return { song: [{ id: "nav-1", title: "Conocida", artist: "SFDK", duration: 200, year: 2018 }] };
     }
     return { song: [] };
   };
@@ -465,13 +468,27 @@ test("startRadioFromPreview arranca radio con temas de biblioteca y deja el rest
       { id: "yt-new-2", titulo: "Otra Nueva", artista: "Shotta", ya: false },
     ],
   });
-  p.playPreview("yt-new-0", "Inedita Semilla", "ToteKing");
-  assert.equal(p.state.preview?.videoId, "yt-new-0");
-  await p.startRadioFromPreview();
-  assert.equal(p.state.mode, "radio");
-  assert.equal(p.state.preview, null);
-  assert.equal(p.state.queue[0]?.id, "nav-1");
-  assert.equal(p.state.playing, true);
-  assert.ok(p.state.radioSeenIds.includes("yt-new-0"));
-  assert.ok(p.state.radioSeenIds.includes("yt-new-2"));
+  try {
+    await p.playPreview("yt-new-0", "Inedita Semilla", "ToteKing", { year: 2024, cover: "https://img/t.jpg" });
+    assert.equal(p.state.preview, null);
+    assert.equal(p.state.queue.length, 1);
+    assert.equal(p.state.queue[0]?.id, "yt:yt-new-0");
+    assert.equal(p.state.queue[0]?.yt, "yt-new-0");
+    assert.equal(p.state.queue[0]?.year, 2024);
+    assert.equal(p.state.mode, "normal");
+
+    await p.startRadioFromPreview({ videoId: "yt-new-0", title: "Inedita Semilla", artist: "ToteKing", year: 2024 });
+    await settle();
+    assert.equal(p.state.mode, "radio");
+    assert.equal(p.state.preview, null);
+    assert.equal(p.state.queue[0]?.yt, "yt-new-0");
+    assert.equal(p.state.queue[0]?.id, "yt:yt-new-0");
+    assert.ok(p.state.queue.some((t) => t.id === "nav-1"));
+    assert.equal(p.state.playing, true);
+    assert.equal(apiMock.mezclaCalls.at(-1).video, "yt-new-0");
+    assert.ok(p.state.radioSeenIds.includes("yt-new-0"));
+    assert.ok(p.state.radioSeenIds.includes("yt-new-2"));
+  } finally {
+    p.setAutoRadio(auto);
+  }
 });
