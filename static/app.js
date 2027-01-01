@@ -426,6 +426,7 @@ let routeController;
 let searchFocus = false;
 let ytState = { q: "", data: null, pageAlbums: 0, pageSongs: 0 };
 let discoverCache = null;
+let adelantoUi = 0;
 
 // --- Player bar & Queue UI sync (actualización in-place sin recrear nodos) ---
 let lastCoverSrc = "";
@@ -1780,8 +1781,10 @@ async function renderDiscover(force = false) {
     body.querySelectorAll("[data-nov-play]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const n = disc.novedades[Number(btn.dataset.novPlay)];
+        const op = ++adelantoUi;
         try {
           const p = await ytm.pista({ album: n.id });
+          if (op !== adelantoUi) return;
           player.playPreview(p.id, p.titulo || n.album, p.artista || n.artista, { cover: n.portada, year: p.anio || n.anio });
         } catch (e) {
           toast(e.message || "Sin adelanto");
@@ -1792,9 +1795,11 @@ async function renderDiscover(force = false) {
     body.querySelectorAll("[data-nov-radio]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const n = disc.novedades[Number(btn.dataset.novRadio)];
+        const op = ++adelantoUi;
         btn.disabled = true;
         try {
           const p = await ytm.pista({ album: n.id });
+          if (op !== adelantoUi) return;
           await player.startRadioFromPreview({
             videoId: p.id, title: p.titulo || n.album, artist: p.artista || n.artista, cover: n.portada, year: p.anio || n.anio,
           });
@@ -1832,8 +1837,10 @@ async function renderDiscover(force = false) {
     body.querySelectorAll("[data-sim-play]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const s = disc.similares[Number(btn.dataset.simPlay)];
+        const op = ++adelantoUi;
         try {
           const p = await ytm.pista({ artista: s.nombre });
+          if (op !== adelantoUi) return;
           player.playPreview(p.id, p.titulo, p.artista || s.nombre, { cover: s.foto, year: p.anio });
         } catch (e) {
           toast(e.message || "Sin adelanto");
@@ -1844,9 +1851,11 @@ async function renderDiscover(force = false) {
     body.querySelectorAll("[data-sim-radio]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const s = disc.similares[Number(btn.dataset.simRadio)];
+        const op = ++adelantoUi;
         btn.disabled = true;
         try {
           const p = await ytm.pista({ artista: s.nombre });
+          if (op !== adelantoUi) return;
           await player.startRadioFromPreview({
             videoId: p.id, title: p.titulo, artist: p.artista || s.nombre, cover: s.foto, year: p.anio,
           });
@@ -1967,9 +1976,11 @@ function bindYTItems(root) {
     btn.dataset.bound = "1";
     btn.addEventListener("click", async () => {
       const a = albs[Number(btn.dataset.ytAlbPrev)];
+      const op = ++adelantoUi;
       try {
         const p = await ytm.pista({ album: a.id });
-        player.playPreview(p.id, p.titulo || a.titulo, p.artista || a.artista, { cover: a.portada, year: a.anio });
+        if (op !== adelantoUi) return;
+        player.playPreview(p.id, p.titulo || a.titulo, p.artista || a.artista, { cover: a.portada, year: p.anio || a.anio });
       } catch (e) {
         toast(e.message);
       }
